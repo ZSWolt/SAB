@@ -59,3 +59,99 @@ export function describeMarkWords(doc: Document = document): string {
 export function describeImageDrag(doc: Document = document): string {
   return doc.querySelector('.que.ddimageortext .ddarea, .que.ddmarker .ddarea') ? '[גרירה על תמונה: את זה ממלאים ידנית, תכתוב ב-how בדיוק מה לגרור לאן]' : '';
 }
+
+// ---------- generic activities (CET and others): word bank, sort into categories ----------
+
+const SKIP = '#sab-helper-host, nav, header, footer, input, textarea, select';
+const BLANK_CLASS = /(^|[\s_-])(blank|gap|drop|slot|hole|answer-?box|empty)([\s_-]|$)/i;
+const TARGET_RE = /press here|select the relevant|drop here|לחצ?ו? כאן|גרר?ו? לכאן|הניחו כאן|בחרו את/i;
+
+const words = (t: string) => clean(t).split(' ').filter(Boolean).length;
+
+/** A row of 3+ small clickable boxes (a word bank, or a list of statements). */
+function boxGroups(doc: Document, maxWords: number, minWords = 1): HTMLElement[][] {
+  const out: HTMLElement[][] = [];
+  doc.querySelectorAll<HTMLElement>('div, ul, ol, section, span, p').forEach((g) => {
+    if (g.closest(SKIP)) return;
+    const kids = Array.from(g.children) as HTMLElement[];
+    if (kids.length < 3 || kids.some((k) => k.querySelector('input, textarea, select'))) return;
+    const ok = kids.every((k) => {
+      const t = clean(k.textContent ?? '');
+      const n = words(t);
+      return t && n >= minWords && n <= maxWords && !k.querySelector('p, h1, h2, h3, h4');
+    });
+    if (!ok) return;
+    // clickable: a button, role=button, draggable, or the page made it look clickable
+    const view = doc.defaultView;
+    const clickable = kids.filter((k) => k.tagName === 'BUTTON' || k.getAttribute('role') === 'button' || k.draggable || (view && view.getComputedStyle(k).cursor === 'pointer') || /word|chip|tag|option|box|item|card|drag/i.test(k.className));
+    if (clickable.length >= kids.length - 1) out.push(kids);
+  });
+  // keep the innermost groups only
+  return out.filter((g) => !out.some((o) => o !== g && g[0].contains(o[0])));
+}
+
+/** Empty blanks inside a text: empty inline boxes with an underline or a blank-like class. */
+function blanksIn(doc: Document): HTMLElement[] {
+  const view = doc.defaultView;
+  return Array.from(doc.querySelectorAll<HTMLElement>('span, u, ins, div, b')).filter((el) => {
+    if (el.closest(SKIP) || el.children.length || clean(el.textContent ?? '') && !/^_+$/.test(clean(el.textContent ?? ''))) return false;
+    const parentText = clean(el.parentElement?.textContent ?? '');
+    if (parentText.length < 15) return false;
+    const st = view?.getComputedStyle(el);
+    const underlined = !!st && st.borderBottomStyle !== 'none' && st.borderBottomStyle !== '' && parseFloat(st.borderBottomWidth || '0') > 0;
+    return underlined || BLANK_CLASS.test(el.className) || el.getAttribute('role') === 'button';
+  });
+}
+
+export interface WordBank { blanks: HTMLElement[]; words: HTMLElement[]; host: HTMLElement }
+
+/** A text with blanks and a bank of words to put in them (click a word, then a blank). */
+export function wordBank(doc: Document = document): WordBank | null {
+  const blanks = blanksIn(doc);
+  if (!blanks.length) return null;
+  const bank = boxGroups(doc, 3).find((g) => g.length >= 3 && !g.some((k) => blanks.some((b) => k.contains(b))));
+  if (!bank) return null;
+  let host = blanks[0].parentElement as HTMLElement;
+  while (host.parentElement && !blanks.every((b) => host.contains(b))) host = host.parentElement;
+  return { blanks, words: bank, host };
+}
+
+export interface SortBoxes { categories: { name: string; target: HTMLElement }[]; items: HTMLElement[] }
+
+/** Categories with a "select … and press here" area, and the statements to sort into them. */
+export function sortBoxes(doc: Document = document): SortBoxes | null {
+  const targets: HTMLElement[] = [];
+  doc.querySelectorAll<HTMLElement>('div, span, p, button, [role="button"]').forEach((el) => {
+    if (el.closest(SKIP) || !TARGET_RE.test(el.textContent ?? '')) return;
+    if (Array.from(el.children).some((c) => TARGET_RE.test(c.textContent ?? ''))) return; // the innermost one
+    targets.push(el);
+  });
+  if (targets.length < 2) return null;
+  const categories = targets.map((t) => {
+    // the card around the area: up while it holds no other target, then its own short title
+    let card: HTMLElement = t;
+    while (card.parentElement && !targets.some((o) => o !== t && card.parentElement!.contains(o))) card = card.parentElement;
+    const title = clean((card.textContent ?? '').replace(t.textContent ?? '', '')).slice(0, 40);
+    return { name: title, target: t };
+  });
+  const items = boxGroups(doc, 25, 2).find((g) => !g.some((k) => targets.some((t) => k.contains(t) || t.contains(k)))) ?? [];
+  return items.length >= 2 ? { categories, items } : null;
+}
+
+/** Text for Claude about the generic activities on this page, or ''. */
+export function describeGeneric(doc: Document = document): string {
+  const out: string[] = [];
+  const bank = wordBank(doc);
+  if (bank) {
+    bank.blanks.forEach((b, i) => b.setAttribute('data-sab-zone', String(i + 1)));
+    const copy = bank.host.cloneNode(true) as HTMLElement;
+    bank.blanks.forEach((b) => b.removeAttribute('data-sab-zone'));
+    copy.querySelectorAll('[data-sab-zone]').forEach((z) => z.replaceWith(doc.createTextNode(` [[${z.getAttribute('data-sab-zone')}]] `)));
+    out.push(`[פעילות השלמה מבנק מילים: לוחצים על מילה ואז על החור]\nהטקסט (החורים מסומנים [[מספר]]):\n${clean(copy.textContent ?? '')}\nמילים לבחירה: ${bank.words.map((w) => clean(w.textContent ?? '')).join(' | ')}`);
+  }
+  const sort = sortBoxes(doc);
+  if (sort) {
+    out.push(`[פעילות מיון: בוחרים פריטים ולוחצים על הקטגוריה]\nקטגוריות: ${sort.categories.map((c, i) => `${i + 1}. ${c.name}`).join(' | ')}\nפריטים: ${sort.items.map((x) => clean(x.textContent ?? '')).join(' | ')}`);
+  }
+  return out.join('\n\n');
+}

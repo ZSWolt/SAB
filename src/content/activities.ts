@@ -1,5 +1,5 @@
 import { PANEL_HOST_ID } from './text';
-import { choiceNo, draggables, dropzones, isMoodleDrop } from './extract/h5p';
+import { choiceNo, draggables, dropzones, isMoodleDrop, sortBoxes, wordBank } from './extract/h5p';
 
 /**
  * Activities without answer fields (CET and similar):
@@ -178,6 +178,71 @@ async function dropInto(item: HTMLElement, zone: HTMLElement): Promise<boolean> 
 
 export async function runActivity(act: { matches?: { from: string; to: string }[] | null; highlights?: { label: string; text: string }[] | null }, doc: Document = document): Promise<ActivityResult> {
   const out: ActivityResult = { done: 0, total: 0, misses: [] };
+  // generic activities first: sort into categories, then a word bank (CET and similar)
+  let rest = act.matches ?? [];
+  const sort = sortBoxes(doc);
+  if (sort && rest.length) {
+    const catOf = (to: string) => {
+      const n = Number(to.match(/^\D*(\d{1,2})\D*$/)?.[1]);
+      return Number.isFinite(n) && sort.categories[n - 1] ? sort.categories[n - 1] : sort.categories.find((c) => norm(c.name) === norm(to)) ?? sort.categories.find((c) => norm(c.name).includes(norm(to)) || norm(to).includes(norm(c.name)));
+    };
+    // a sorting pair: its item is one of the statements (a blank number "1" is not a category)
+    const isItem = (m: { from: string }) => sort.items.some((x) => norm(x.textContent ?? '') === norm(m.from));
+    const mine = rest.filter((m) => isItem(m) && catOf(m.to));
+    rest = rest.filter((m) => !(isItem(m) && catOf(m.to)));
+    for (const cat of sort.categories) {
+      const list = mine.filter((m) => catOf(m.to) === cat);
+      if (!list.length) continue;
+      // select every item of this category, then press the category's area
+      for (const m of list) {
+        out.total++;
+        const item = sort.items.find((x) => norm(x.textContent ?? '') === norm(m.from)) ?? findByText(m.from, doc);
+        if (!item) {
+          out.misses.push(m.from);
+          continue;
+        }
+        press(item);
+        await sleep(120);
+        out.done++;
+      }
+      press(cat.target);
+      await sleep(250);
+    }
+  }
+  const bank = wordBank(doc);
+  if (bank && rest.length) {
+    const left: typeof rest = [];
+    for (const m of rest) {
+      const n = Number(m.to.match(/^\D*(\d{1,3})\D*$/)?.[1]);
+      const blank = Number.isFinite(n) ? bank.blanks[n - 1] : undefined;
+      if (!blank) {
+        left.push(m);
+        continue;
+      }
+      out.total++;
+      const word = bank.words.find((w) => norm(w.textContent ?? '') === norm(m.from));
+      if (!word) {
+        out.misses.push(m.from);
+        continue;
+      }
+      const filled = () => norm(blank.textContent ?? '').includes(norm(m.from)) || blank.contains(word);
+      press(word);
+      await sleep(120);
+      press(blank);
+      await sleep(200);
+      if (!filled()) {
+        await mouseDrag(word, blank);
+        await sleep(200);
+      }
+      if (!filled()) drag(word, blank);
+      await sleep(100);
+      if (filled()) out.done++;
+      else out.misses.push(`${m.from} → ${m.to}`);
+    }
+    rest = left;
+  }
+  act = { ...act, matches: rest };
+
   // drag activities: "to" is a blank number ("3") or a zone's name; "from" is the word / item
   const zones = dropzones(doc);
   const items = draggables(doc);

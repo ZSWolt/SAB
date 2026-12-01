@@ -119,6 +119,17 @@ function mockAnswer(body) {
     ];
     return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'Friendship', answers }));
   }
+  // CET word bank + sort into categories
+  if (text.includes('[פעילות השלמה מבנק מילים')) {
+    const base = { item: '', how: null, cells: null, highlights: null, page: null, part: '', option: null, field_id: null };
+    const answers = [
+      { ...base, question: '1', answer: '[[1]] טירסיאס, [[2]] רוצח, [[3]] פעולה, [[4]] כועס', matches: [{ from: 'טירסיאס', to: '1' }, { from: 'רוצח', to: '2' }, { from: 'פעולה', to: '3' }, { from: 'כועס', to: '4' }] },
+      ...(text.includes('[פעילות מיון') ? [{ ...base, question: '2', answer: 'מיון', matches: [
+        { from: 'רואה בעיניים, אך לא רואה את האמת', to: 'אדיפוס' }, { from: 'מבקש לחקור ולגלות', to: 'אדיפוס' },
+        { from: 'רואה את האמת, על אף שאינו רואה בעיניים', to: 'טירסיאס' }, { from: 'מבקש לשתוק ולהסתיר', to: 'טירסיאס' }] }] : []),
+    ];
+    return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'אדיפוס', answers }));
+  }
   // drag activities (H5P): words into numbered blanks, items onto named zones
   if (text.includes('[פעילות גרירה: גוררים מילים')) {
     return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'Volunteering', answers: [
@@ -198,6 +209,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/v1beta/interactions') {
     let raw = '';
+    req.setEncoding('utf8'); // decode across chunk boundaries (Hebrew letters are 2 bytes)
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       geminiRequests.push({ body: JSON.parse(raw), headers: req.headers });
@@ -212,6 +224,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/v1/messages') {
     let raw = '';
+    req.setEncoding('utf8'); // decode across chunk boundaries (Hebrew letters are 2 bytes)
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       const body = JSON.parse(raw);
@@ -224,7 +237,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
@@ -788,7 +801,7 @@ try {
   await mt.goto(`http://localhost:${port}/moodle-types.html`);
   await mt.waitForSelector('#sab-helper-host', { state: 'attached' });
   await mt.keyboard.press('Alt+Shift+A');
-  await mt.waitForSelector('#sab-helper-host >> .rl >> text=/\\d+\\/\\d+/', { timeout: 30000 });
+  await mt.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
   const mtText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
   const mtFields = JSON.parse(mtText.match(/<fields>\n([\s\S]*?)\n<\/fields>/)[1]);
   assert.deepEqual(mtFields.find((f) => f.question_text.includes('capital')).options, ['a. Paris', 'b. Rome'], 'Moodle choice texts via aria-labelledby');
@@ -818,7 +831,7 @@ try {
   await ht.goto(`http://localhost:${port}/h5p-types.html`);
   await ht.waitForSelector('#sab-helper-host', { state: 'attached' });
   await ht.keyboard.press('Alt+Shift+A');
-  await ht.waitForSelector('#sab-helper-host >> .rl >> text=/\\d+\\/\\d+/', { timeout: 30000 });
+  await ht.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
   const htText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
   assert.ok(htText.includes('A friend in [[1]] is a friend [[2]]') && htText.includes('[פעילות סימון מילים'), 'H5P drag-the-words and mark-the-words described');
   await ht.click('#sab-helper-host >> text=/מלא הכול בדף/');
@@ -834,6 +847,26 @@ try {
   console.log('✓ H5P types: multichoice by Space, true/false, blanks, drag-the-words by keyboard, mark the words; Check never pressed');
   await ht.close();
 
+  // CET: word bank (click a word, then a blank) and sort into categories (select, then press the area)
+  const ca = await ctx.newPage();
+  await ca.goto(`http://localhost:${port}/cet-activities.html`);
+  await ca.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await ca.keyboard.press('Alt+Shift+A');
+  await ca.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
+  const caText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
+  assert.ok(caText.includes('אדיפוס מזמן אליו את [[1]] , הנביא') && caText.includes('מילים לבחירה: כועס | יחסים'), 'word bank described');
+  assert.ok(caText.includes('קטגוריות: 1. אדיפוס | 2. טירסיאס') && caText.includes('מבקש לשתוק ולהסתיר'), 'sort activity described');
+  await ca.waitForSelector('#sab-helper-host >> .atable >> text=חור 1');
+  await ca.click('#sab-helper-host >> text=/מלא הכול בדף/');
+  await ca.waitForFunction(() => window.__gaps.filter(Boolean).length === 4 && Object.keys(window.__sorted).length === 4, null, { timeout: 20000 });
+  assert.deepEqual(await ca.evaluate(() => ({ gaps: window.__gaps, sorted: window.__sorted, send: window.__send })), {
+    gaps: ['טירסיאס', 'רוצח', 'פעולה', 'כועס'],
+    sorted: { 'רואה בעיניים, אך לא רואה את האמת': 'אדיפוס', 'מבקש לחקור ולגלות': 'אדיפוס', 'רואה את האמת, על אף שאינו רואה בעיניים': 'טירסיאס', 'מבקש לשתוק ולהסתיר': 'טירסיאס' },
+    send: 0,
+  });
+  console.log('✓ CET word bank and sort-into-categories: described, shown, done on the page; Send never pressed');
+  await ca.close();
+
   // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
   const lit = await ctx.newPage();
   await lit.goto(`http://localhost:${port}/task.html?attempt=301`);
@@ -841,7 +874,7 @@ try {
   await lit.keyboard.press('Alt+Shift+S');
   await lit.click('#sab-helper-host >> label.check >> text=/מבנה תשובה ספרותית/');
   await lit.click('#sab-helper-host >> .btn.primary.big');
-  await lit.waitForSelector('#sab-helper-host >> .rl >> text=/\\d+\\/\\d+/', { timeout: 30000 });
+  await lit.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
   const litSys = (r) => (Array.isArray(r.body.system) ? r.body.system.map((b) => b.text).join('\n') : String(r.body.system));
   assert.ok(litSys(requests.at(-1)).includes('## מבנה תשובה ספרותית'), 'the structure rule is sent when on');
   await lit.reload();

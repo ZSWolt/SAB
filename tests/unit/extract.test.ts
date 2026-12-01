@@ -194,3 +194,28 @@ describe('Moodle question markup', () => {
     expect(fields[2].context).toContain('Question 2');
   });
 });
+
+import { sortBoxes, wordBank } from '../../src/content/extract/h5p';
+
+describe('word bank and sort-into-categories activities', () => {
+  it('finds the blanks and the words, and the categories and the statements', () => {
+    page(`
+      <p>אדיפוס מזמן אליו את <span style="display:inline-block;border-bottom:1px solid #000"></span>, הנביא, כדי לחקור את ה<span style="display:inline-block;border-bottom:1px solid #000"></span>.</p>
+      <div class="bank">${['כועס', 'יחסים', 'טירסיאס', 'רוצח'].map((w) => `<span style="cursor:pointer">${w}</span>`).join('')}</div>
+      <div class="list">${['רואה בעיניים, אך לא רואה את האמת', 'מבקש לחקור ולגלות', 'מבקש לשתוק ולהסתיר'].map((t) => `<div style="cursor:pointer">${t}</div>`).join('')}</div>
+      <div class="card"><h4>אדיפוס</h4><div class="area">Select the relevant answers and press here</div></div>
+      <div class="card"><h4>טירסיאס</h4><div class="area">Select the relevant answers and press here</div></div>`);
+    const bank = wordBank()!;
+    expect(bank.blanks).toHaveLength(2);
+    expect(bank.words.map((w) => w.textContent)).toEqual(['כועס', 'יחסים', 'טירסיאס', 'רוצח']);
+    const sort = sortBoxes()!;
+    expect(sort.categories.map((c) => c.name)).toEqual(['אדיפוס', 'טירסיאס']);
+    expect(sort.items).toHaveLength(3);
+  });
+
+  it('an underlined word in a normal text, without a word bank, is not an activity', () => {
+    page(`<p>זה טקסט רגיל עם <span style="border-bottom:1px solid #000"></span> קו לקישוט בלבד.</p>`);
+    expect(wordBank()).toBeNull();
+    expect(sortBoxes()).toBeNull();
+  });
+});

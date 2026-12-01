@@ -1,0 +1,39 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>אדיפוס המלך</title>
+<style>
+  .gap { display: inline-block; min-width: 80px; border-bottom: 1px solid #333; margin: 0 4px; }
+  .bank span, .stmt { display: inline-block; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; margin: 3px; cursor: pointer; }
+  .sel { outline: 2px solid teal; }
+  .card { border: 1px solid #ddd; width: 300px; margin: 10px; } .card h4 { background: #7b4fa3; color: #fff; margin: 0; padding: 6px; }
+  .area { border: 1px dashed #999; margin: 12px; padding: 12px; cursor: pointer; }
+  .send { background: teal; color: #fff; border-radius: 16px; padding: 6px 30px; }
+</style></head>
+<body>
+  <section>
+    <p>קראו את כל המערכה הראשונה (עד עמ' 69). השלימו את המילים החסרות בסיכום המערכה שלפניכם:</p>
+    <p class="summary">אדיפוס מזמן אליו את <span class="gap"></span>, הנביא, כדי לחקור אותו לגבי זהות ה<span class="gap"></span>. טירסיאס לא רוצה לשתף <span class="gap"></span> ואדיפוס <span class="gap"></span> עליו מאוד.</p>
+    <div class="bank"><span>כועס</span><span>יחסים</span><span>טירסיאס</span><span>אדיפוס</span><span>פעולה</span><span>רוצח</span></div>
+    <button class="send" onclick="window.__send++">Send</button>
+  </section>
+  <section>
+    <p>מיינו את המאפיינים הקשורים במוטיב זה לשתי הדמויות המייצגות אותם במערכה הראשונה:</p>
+    <div class="list"><div class="stmt">רואה בעיניים, אך לא רואה את האמת</div><div class="stmt">מבקש לחקור ולגלות</div><div class="stmt">רואה את האמת, על אף שאינו רואה בעיניים</div><div class="stmt">מבקש לשתוק ולהסתיר</div></div>
+    <div class="card"><h4>אדיפוס</h4><div class="area">Select the relevant answers and press here</div></div>
+    <div class="card"><h4>טירסיאס</h4><div class="area">Select the relevant answers and press here</div></div>
+    <button class="send" onclick="window.__send++">Send</button>
+  </section>
+  <script>
+    window.__send = 0; window.__gaps = []; window.__sorted = {};
+    // word bank: click a word, then a blank
+    let word = null;
+    document.querySelectorAll('.bank span').forEach((w) => w.addEventListener('click', () => { word = w; w.classList.add('sel'); }));
+    document.querySelectorAll('.gap').forEach((g, i) => g.addEventListener('click', () => {
+      if (!word) return; g.textContent = word.textContent; window.__gaps[i] = word.textContent; word.style.visibility = 'hidden'; word.classList.remove('sel'); word = null;
+    }));
+    // sort: select statements, then press a category's area
+    document.querySelectorAll('.stmt').forEach((s) => s.addEventListener('click', () => s.classList.toggle('sel')));
+    document.querySelectorAll('.area').forEach((a) => a.addEventListener('click', () => {
+      const cat = a.parentElement.querySelector('h4').textContent;
+      document.querySelectorAll('.stmt.sel').forEach((s) => { window.__sorted[s.textContent] = cat; s.classList.remove('sel'); s.style.opacity = '0.4'; });
+    }));
+  </script>
+</body></html>
