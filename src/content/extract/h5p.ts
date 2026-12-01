@@ -116,26 +116,68 @@ export function wordBank(doc: Document = document): WordBank | null {
   return { blanks, words: bank, host };
 }
 
-export interface SortBoxes { categories: { name: string; target: HTMLElement }[]; items: HTMLElement[] }
+export interface SortBoxes { categories: { name: string; target: HTMLElement; card: HTMLElement }[]; items: HTMLElement[] }
 
 /** Categories with a "select … and press here" area, and the statements to sort into them. */
+/** Text an element shows that may not be in its DOM text: attributes and CSS ::before / ::after. */
+function shownText(el: HTMLElement): string {
+  const view = el.ownerDocument.defaultView;
+  const pseudo = (p: string) => {
+    const c = view?.getComputedStyle(el, p).content ?? '';
+    return c && c !== 'none' && c !== 'normal' ? c.replace(/^["']|["']$/g, '') : '';
+  };
+  const data = Object.values(el.dataset ?? {}).join(' ');
+  return [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder'), data, pseudo('::before'), pseudo('::after')].filter(Boolean).join(' ');
+}
+
+const dashed = (el: HTMLElement) => {
+  const st = el.ownerDocument.defaultView?.getComputedStyle(el);
+  return !!st && /dashed|dotted/.test(`${st.borderTopStyle} ${st.borderBottomStyle} ${st.borderStyle}`);
+};
+
+/** The card around a drop area: up while it holds no other area. */
+function cardOf(t: HTMLElement, all: HTMLElement[]): HTMLElement {
+  let card: HTMLElement = t;
+  while (card.parentElement && card.parentElement !== card.ownerDocument.body && !all.some((o) => o !== t && card.parentElement!.contains(o))) card = card.parentElement;
+  return card;
+}
+
+/** The card's own short title (a heading-like child, else its text without the area). */
+function cardTitle(card: HTMLElement, t: HTMLElement): string {
+  const head = Array.from(card.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6, [class*="title" i], [class*="head" i], [class*="name" i]')).find((h) => !h.contains(t) && clean(h.textContent ?? '').length >= 2);
+  return clean((head?.textContent ?? (card.textContent ?? '').replace(t.textContent ?? '', '')) || '').slice(0, 40);
+}
+
 export function sortBoxes(doc: Document = document): SortBoxes | null {
-  const targets: HTMLElement[] = [];
-  doc.querySelectorAll<HTMLElement>('div, span, p, button, [role="button"]').forEach((el) => {
-    if (el.closest(SKIP) || !TARGET_RE.test(el.textContent ?? '')) return;
-    if (Array.from(el.children).some((c) => TARGET_RE.test(c.textContent ?? ''))) return; // the innermost one
-    targets.push(el);
+  // drop areas: "select … and press here" (in the text, an attribute or CSS ::before), or a dashed box
+  const cands: HTMLElement[] = [];
+  doc.querySelectorAll<HTMLElement>('div, span, p, button, section, [role="button"]').forEach((el) => {
+    if (el.closest(SKIP)) return;
+    const own = el.textContent ?? '';
+    const byText = TARGET_RE.test(own) && !Array.from(el.children).some((c) => TARGET_RE.test(c.textContent ?? ''));
+    const byShown = !byText && TARGET_RE.test(shownText(el));
+    const byDash = !byText && !byShown && dashed(el) && words(own) <= 12 && !el.querySelector('input, textarea, select');
+    if (byText || byShown || byDash) cands.push(el);
   });
+  // innermost only, and a dashed box counts only inside a card with a short title
+  let targets = cands.filter((t) => !cands.some((o) => o !== t && t.contains(o)));
+  targets = targets.filter((t) => TARGET_RE.test(`${t.textContent ?? ''} ${shownText(t)}`) || (cardTitle(cardOf(t, targets), t).length >= 2 && cardTitle(cardOf(t, targets), t).length <= 40));
   if (targets.length < 2) return null;
-  const categories = targets.map((t) => {
-    // the card around the area: up while it holds no other target, then its own short title
-    let card: HTMLElement = t;
-    while (card.parentElement && !targets.some((o) => o !== t && card.parentElement!.contains(o))) card = card.parentElement;
-    const title = clean((card.textContent ?? '').replace(t.textContent ?? '', '')).slice(0, 40);
-    return { name: title, target: t };
+  const cards = targets.map((t) => cardOf(t, targets));
+  const categories = targets.map((t, i) => ({ name: cardTitle(cards[i], t), target: t, card: cards[i] }));
+  if (categories.some((c) => !c.name)) return null;
+  // the statements: the biggest group of 3+ text boxes outside the cards (clickable or not; one extra child allowed)
+  let best: HTMLElement[] = [];
+  doc.querySelectorAll<HTMLElement>('div, ul, ol, section').forEach((g) => {
+    if (g.closest(SKIP) || cards.some((c) => c.contains(g) || g.contains(c))) return;
+    const kids = Array.from(g.children) as HTMLElement[];
+    const boxes = kids.filter((k) => {
+      const n = words(clean(k.textContent ?? ''));
+      return n >= 2 && n <= 25 && !k.querySelector('input, textarea, select, h1, h2, h3, h4, h5');
+    });
+    if (boxes.length >= 3 && kids.length - boxes.length <= 1 && boxes.length > best.length) best = boxes;
   });
-  const items = boxGroups(doc, 25, 2).find((g) => !g.some((k) => targets.some((t) => k.contains(t) || t.contains(k)))) ?? [];
-  return items.length >= 2 ? { categories, items } : null;
+  return best.length >= 3 ? { categories, items: best } : null;
 }
 
 /** Text for Claude about the generic activities on this page, or ''. */

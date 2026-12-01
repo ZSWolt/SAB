@@ -119,6 +119,14 @@ function mockAnswer(body) {
     ];
     return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'Friendship', answers }));
   }
+  // CET sort only (the harder page)
+  if (text.includes('[פעילות מיון') && !text.includes('[פעילות השלמה מבנק מילים')) {
+    const o = ['עוצמתו נחשפת למרות הנכות והמוגבלות שלו', 'רואה בעיניים, אך לא רואה את האמת', 'רואה את האמת, על אף שאינו רואה בעיניים', 'מבקש לשתוק ולהסתיר', 'מבקש לחקור ולגלות', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת'];
+    const who = ['טירסיאס', 'אדיפוס', 'טירסיאס', 'טירסיאס', 'אדיפוס', 'אדיפוס'];
+    return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'עיוורון', answers: [
+      { item: '', how: 'בחר את ההיגדים ולחץ על הקופסה', cells: null, highlights: null, page: null, part: '', option: null, field_id: null, question: 'מיון', answer: 'מיון', matches: o.map((from, i) => ({ from, to: who[i] })) },
+    ] }));
+  }
   // CET word bank + sort into categories
   if (text.includes('[פעילות השלמה מבנק מילים')) {
     const base = { item: '', how: null, cells: null, highlights: null, page: null, part: '', option: null, field_id: null };
@@ -237,7 +245,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
@@ -866,6 +874,22 @@ try {
   });
   console.log('✓ CET word bank and sort-into-categories: described, shown, done on the page; Send never pressed');
   await ca.close();
+
+  // CET sort, harder markup: area text from CSS ::before, dashed area, handlers on inner spans, a heading in the list
+  const cs = await ctx.newPage();
+  await cs.goto(`http://localhost:${port}/cet-sort-real.html`);
+  await cs.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await cs.keyboard.press('Alt+Shift+A');
+  await cs.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
+  const csText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
+  assert.ok(csText.includes('קטגוריות: 1. אדיפוס | 2. טירסיאס') && csText.includes('חוכמתו ועליונותו השכלית מתגלה כמוגבלת'), 'sort activity described (CSS text, dashed areas)');
+  await cs.click('#sab-helper-host >> text=/מלא הכול בדף/');
+  await cs.waitForFunction(() => Object.keys(window.__sorted).length === 6, null, { timeout: 20000 });
+  assert.deepEqual(await cs.evaluate(() => ({ s: window.__sorted, send: window.__send })), { s: {
+    'עוצמתו נחשפת למרות הנכות והמוגבלות שלו': 'טירסיאס', 'רואה בעיניים, אך לא רואה את האמת': 'אדיפוס', 'רואה את האמת, על אף שאינו רואה בעיניים': 'טירסיאס',
+    'מבקש לשתוק ולהסתיר': 'טירסיאס', 'מבקש לחקור ולגלות': 'אדיפוס', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת': 'אדיפוס' }, send: 0 });
+  console.log('✓ CET sort (harder markup): recognized from CSS text / dashed areas, all 6 sorted, Send never pressed');
+  await cs.close();
 
   // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
   const lit = await ctx.newPage();

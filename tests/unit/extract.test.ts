@@ -219,3 +219,19 @@ describe('word bank and sort-into-categories activities', () => {
     expect(sortBoxes()).toBeNull();
   });
 });
+
+describe('sort into categories, harder markup', () => {
+  it('dashed areas in titled cards, statements without a pointer cursor', () => {
+    page(`
+      <div class="opts"><h5>היגדים</h5>${['רואה בעיניים, אך לא רואה את האמת', 'מבקש לחקור ולגלות', 'מבקש לשתוק ולהסתיר'].map((t) => `<div class="opt"><span>${t}</span></div>`).join('')}</div>
+      <div class="cat"><div class="cat-head">אדיפוס</div><div class="drop-area" style="border:2px dashed #999"></div></div>
+      <div class="cat"><div class="cat-head">טירסיאס</div><div class="drop-area" style="border:2px dashed #999"></div></div>`);
+    const s = sortBoxes()!;
+    expect(s.categories.map((c) => c.name)).toEqual(['אדיפוס', 'טירסיאס']);
+    expect(s.items).toHaveLength(3);
+  });
+  it('dashed boxes without statements to sort are not an activity', () => {
+    page(`<div class="cat"><div class="cat-head">א</div><div style="border:2px dashed #999"></div></div><div class="cat"><div class="cat-head">ב</div><div style="border:2px dashed #999"></div></div><p>טקסט רגיל</p>`);
+    expect(sortBoxes()).toBeNull();
+  });
+});

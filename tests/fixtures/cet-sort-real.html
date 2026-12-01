@@ -1,0 +1,40 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>אדיפוס המלך – מוטיב העיוורון</title>
+<style>
+  .opts .opt { border: 1px solid #ccc; border-radius: 6px; margin: 6px; padding: 6px 10px; }
+  .opts .opt span { cursor: pointer; }
+  .opt.chosen { outline: 2px solid teal; }
+  .cat { border: 1px solid #ddd; border-radius: 6px; width: 320px; margin: 12px; }
+  .cat-head { background: #7b4fa3; color: #fff; padding: 6px; text-align: center; }
+  .drop-area { border: 2px dashed #999; margin: 14px auto; width: 150px; min-height: 60px; cursor: pointer; }
+  .drop-area::before { content: "Select the relevant answers and press here"; color: #777; display: block; text-align: center; }
+  .send { background: teal; color: #fff; border-radius: 16px; padding: 6px 30px; }
+</style></head>
+<body>
+  <p>הצירוף 'נביא עיוור' הוא לכאורה פרדוקס. המתח בין עיוורון לגילוי הוא מוטיב מרכזי במחזה.</p>
+  <p>מיינו את המאפיינים הקשורים במוטיב זה לשתי הדמויות המייצגות אותם במערכה הראשונה:</p>
+  <div class="wrap">
+    <div class="opts">
+      <h5 class="sr">היגדים</h5>
+      <div class="opt"><span>עוצמתו נחשפת למרות הנכות והמוגבלות שלו</span></div>
+      <div class="opt"><span>רואה בעיניים, אך לא רואה את האמת</span></div>
+      <div class="opt"><span>רואה את האמת, על אף שאינו רואה בעיניים</span></div>
+      <div class="opt"><span>מבקש לשתוק ולהסתיר</span></div>
+      <div class="opt"><span>מבקש לחקור ולגלות</span></div>
+      <div class="opt"><span>חוכמתו ועליונותו השכלית מתגלה כמוגבלת</span></div>
+    </div>
+    <div class="cats">
+      <div class="cat"><div class="cat-head">אדיפוס</div><div class="cat-body"><div class="drop-area"></div></div></div>
+      <div class="cat"><div class="cat-head">טירסיאס</div><div class="cat-body"><div class="drop-area"></div></div></div>
+    </div>
+  </div>
+  <button class="send" onclick="window.__send++">Send</button>
+  <script>
+    window.__send = 0; window.__sorted = {};
+    // the handler is on the inner span; the area moves the chosen boxes into its card
+    document.querySelectorAll('.opt span').forEach((sp) => sp.addEventListener('click', () => sp.parentElement.classList.toggle('chosen')));
+    document.querySelectorAll('.drop-area').forEach((a) => a.addEventListener('click', () => {
+      const cat = a.closest('.cat').querySelector('.cat-head').textContent;
+      document.querySelectorAll('.opt.chosen').forEach((o) => { window.__sorted[o.textContent.trim()] = cat; o.classList.remove('chosen'); a.parentElement.appendChild(o); });
+    }));
+  </script>
+</body></html>

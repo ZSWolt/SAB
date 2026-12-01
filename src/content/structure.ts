@@ -12,6 +12,9 @@ interface Node_ {
   txt?: string;
   hidden?: true;
   sab?: string;
+  cur?: string;
+  brd?: string;
+  before?: string;
   k?: Node_[];
 }
 
@@ -19,6 +22,7 @@ const MAX_NODES = 6000;
 
 export function pageStructure(doc: Document = document): object {
   let count = 0;
+  const view = doc.defaultView;
   const walk = (el: Element, depth: number): Node_ | null => {
     if (count++ > MAX_NODES || depth > 40) return null;
     if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'PATH', 'META', 'LINK'].includes(el.tagName)) return null;
@@ -32,6 +36,12 @@ export function pageStructure(doc: Document = document): object {
     const aria = el.getAttribute('aria-label');
     if (aria) n.a = aria.slice(0, 40);
     if ((el as HTMLElement).hidden) n.hidden = true;
+    // a bit of style, to recognize clickable boxes and drop areas: cursor, dashed borders, CSS ::before text
+    const st = view?.getComputedStyle(el);
+    if (st?.cursor === 'pointer') n.cur = 'pointer';
+    if (st && /dashed|dotted/.test(st.borderTopStyle)) n.brd = st.borderTopStyle;
+    const before = view?.getComputedStyle(el, '::before').content;
+    if (before && before !== 'none' && before !== 'normal' && before.length > 2) n.before = before.slice(0, 60);
     const sab = el.getAttribute('data-sab-id') ?? el.getAttribute('data-sab-group');
     if (sab) n.sab = sab;
     const own = Array.from(el.childNodes)

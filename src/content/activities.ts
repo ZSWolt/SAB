@@ -107,6 +107,19 @@ export function findTextRange(text: string, doc: Document = document): Range | n
   return range;
 }
 
+/** The deepest element inside `box` whose whole text is `text`. */
+function deepest(box: HTMLElement, text: string): HTMLElement {
+  let el = box;
+  for (;;) {
+    const next = Array.from(el.children).find((c) => norm(c.textContent ?? '') === norm(text)) as HTMLElement | undefined;
+    if (!next) return el;
+    el = next;
+  }
+}
+
+/** Classes and aria state of a box and its insides, to tell whether a click selected it. */
+const stateOf = (el: Element) => [el, ...Array.from(el.querySelectorAll('*'))].map((x) => `${x.getAttribute('class') ?? ''}|${x.getAttribute('aria-pressed') ?? ''}|${x.getAttribute('aria-selected') ?? ''}|${x.getAttribute('aria-checked') ?? ''}|${(x as HTMLElement).style?.cssText ?? ''}`).join(';');
+
 /** Dropped already? The item sits in the zone, or the activity marked it as placed. */
 function placed(item: HTMLElement, zone: HTMLElement): boolean {
   const word = norm(item.textContent ?? '');
@@ -201,12 +214,25 @@ export async function runActivity(act: { matches?: { from: string; to: string }[
           out.misses.push(m.from);
           continue;
         }
-        press(item);
+        // click the innermost element with the statement's text (that's where pages put the handler);
+        // if nothing on it changed, click the box itself
+        const deep = deepest(item, m.from);
+        const before = stateOf(item);
+        press(deep);
         await sleep(120);
+        if (deep !== item && stateOf(item) === before) {
+          press(item);
+          await sleep(120);
+        }
         out.done++;
       }
+      const cardBefore = cat.card.innerHTML.length;
       press(cat.target);
       await sleep(250);
+      if (cat.card.innerHTML.length === cardBefore && cat.target !== cat.card) {
+        press(cat.card); // the handler may be on the card
+        await sleep(250);
+      }
     }
   }
   const bank = wordBank(doc);
