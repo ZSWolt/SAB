@@ -283,6 +283,8 @@ function currentValue(group: FieldGroup): string {
       // a table with empty cells to fill is not an answer yet
       const t = readTable(el);
       if (t && t.rows.some((r) => r.some((c) => !c))) return '';
+      // questions written inside the box with blank lines to answer on: not answered yet
+      if (blankLines(el).length) return '';
       return getText(el);
     }
     case 'radio':
@@ -295,6 +297,56 @@ function currentValue(group: FieldGroup): string {
         .filter(Boolean)
         .join(', ');
   }
+}
+
+/** A line to write on: only underscores / dashes / dots (4+ underscores, or 6+ marks). */
+const BLANK_LINE = /^[\s_\-–—.]+$/;
+const isBlankLine = (t: string) => BLANK_LINE.test(t) && ((t.match(/_/g)?.length ?? 0) >= 4 || t.replace(/\s/g, '').length >= 6);
+
+/** The text lines inside an editor (text nodes), in order. */
+function textLines(el: Element): Text[] {
+  const out: Text[] = [];
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if ((n as Text).data.trim()) out.push(n as Text);
+  return out;
+}
+
+/** A question with its blank on the same line: "מה חושף השליח? ________". */
+const INLINE_BLANK = /^(.*[^\s_\-–—.].*?)[\s]*(_{4,}[\s_]*)$/;
+
+export interface BlankSpot {
+  node: Text;
+  question: string;
+  /** the blank is at the end of the question's own line */
+  inline: boolean;
+}
+
+/** The places to write on inside an editor, in order: blank lines, and blanks at the end of a question line. */
+export function blankSpots(el: Element): BlankSpot[] {
+  const out: BlankSpot[] = [];
+  let question = '';
+  for (const n of textLines(el)) {
+    const t = n.data.trim();
+    const m = INLINE_BLANK.exec(t);
+    if (isBlankLine(t)) out.push({ node: n, question, inline: false });
+    else if (m) out.push({ node: n, question: normalize(m[1]), inline: true });
+    if (!isBlankLine(t)) question = normalize(m ? m[1] : t);
+  }
+  return out;
+}
+
+/** The text nodes that hold a place to write on, in order. */
+export function blankLines(el: Element): Text[] {
+  return blankSpots(el).map((s) => s.node);
+}
+
+/**
+ * Questions the teacher wrote inside the answer box, each with a blank line under it or after it (classe):
+ * as a table "question | answer", one row per blank, so it is answered and filled like a table.
+ */
+export function readTemplate(el: Element): { rows: string[][] } | null {
+  const rows: string[][] = [['שאלה', 'תשובה'], ...blankSpots(el).map((s) => [s.question, ''])];
+  return rows.length > 1 && rows.slice(1).some((r) => r[0]) ? { rows } : null;
 }
 
 /** The first table in an editor, as cell texts ('' = empty), when it has cells to fill. */
@@ -312,7 +364,12 @@ export function describeFields(groups: FieldGroup[]): FieldInfo[] {
   return groups.map((g, pos) => {
     const info: FieldInfo = { id: g.id, kind: g.kind, context: fieldContext(g), pos };
     const table = g.kind === 'richtext' ? readTable(g.elements[0]) : null;
+    const template = g.kind === 'richtext' && !table ? readTemplate(g.elements[0]) : null;
     if (table) info.table = table;
+    if (template) {
+      info.table = template;
+      info.template = true;
+    }
     if (g.optionLabels) info.options = g.optionLabels;
     const value = currentValue(g);
     if (value) info.value = value.slice(0, 500);

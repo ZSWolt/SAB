@@ -71,6 +71,12 @@ function partRank(part: string): string {
 }
 
 /** Page of a row: its own page, or the "p2." in a page-walk field id ("0:p2.3"). */
+/** A walked field's place on its page: "…|p1.t2|<frame>|7" → tab 2, position 7. */
+function placeOf(fieldId: string | null | undefined): number | undefined {
+  const m = fieldId?.match(/\|p\d+\.t(\d+)\|[^|]*\|(\d+)$/);
+  return m ? Number(m[1]) * 100000 + Number(m[2]) : undefined;
+}
+
 function pageOf(page: number | undefined, fieldId: string | null | undefined): number {
   if (page) return page;
   const m = fieldId?.match(/:p(\d+)\./);
@@ -86,6 +92,8 @@ interface Keyed {
   index: number;
   page: number;
   num: number;
+  /** where the field is on the page (tab, then position), for tasks without numbers */
+  at: number;
   part: string;
   pos: number;
   question: string;
@@ -112,6 +120,8 @@ export function orderedRows(
   const keyed: Keyed[] = [];
   let lastNum = 0;
   let lastPage = 0;
+  let lastAt = 0;
+  const anyNumber = answers.some((a) => taskNumber(a.questionText, a.question) !== undefined);
   answers.forEach((a, i) => {
     const n = taskNumber(a.questionText, a.question);
     const own = pageOf(a.page, a.field_id);
@@ -119,14 +129,19 @@ export function orderedRows(
     const page = own || (n === undefined ? lastPage : 0);
     if (n !== undefined) lastNum = n;
     lastPage = page;
-    keyed.push({ kind: 'answer', index: i, page, num: n ?? lastNum + 0.5, part: partRank(a.part), pos: i, question: a.question, partText: a.part, explicit: n });
+    // a row without a field (an activity) stays right after the row before it
+    const at = placeOf(a.field_id) ?? lastAt + 0.5;
+    lastAt = at;
+    keyed.push({ kind: 'answer', index: i, page, num: n ?? lastNum + 0.5, at, part: partRank(a.part), pos: i, question: a.question, partText: a.part, explicit: n });
   });
   missing.forEach((m, i) => {
     const raw = rawNum(m.context);
     const n = raw ? questionNumber(raw) : undefined;
-    keyed.push({ kind: 'missing', index: i, page: pageOf(m.page, m.field_id), num: n ?? Number.MAX_SAFE_INTEGER, part: '', pos: answers.length + i, question: raw ?? '', partText: '', explicit: n });
+    // a task without numbers (classe): a missing answer goes where its field is
+    keyed.push({ kind: 'missing', index: i, page: pageOf(m.page, m.field_id), num: n ?? (anyNumber ? Number.MAX_SAFE_INTEGER : 0.5), at: placeOf(m.field_id) ?? Number.MAX_SAFE_INTEGER, part: '', pos: answers.length + i, question: raw ?? '', partText: '', explicit: n });
   });
-  keyed.sort((x, y) => x.page - y.page || x.num - y.num || (x.part < y.part ? -1 : x.part > y.part ? 1 : 0) || x.pos - y.pos);
+  // page, then the task's number and part, then where the field is on the page, then the order Claude gave
+  keyed.sort((x, y) => x.page - y.page || x.num - y.num || (x.part < y.part ? -1 : x.part > y.part ? 1 : 0) || x.at - y.at || x.pos - y.pos);
 
   // The number is the task's own ("שאלה 4"), never a running count. If two rows would look the same
   // (pages that restart at 1), the page tells them apart; a question without a number gets "#".

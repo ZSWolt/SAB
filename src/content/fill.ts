@@ -1,5 +1,5 @@
 import type { FillItem, FillOutcome } from '../shared/types';
-import { findField, isSelectedBox, type FieldGroup } from './extract/fields';
+import { blankLines, blankSpots, findField, isSelectedBox, type FieldGroup } from './extract/fields';
 import { simplify } from './text';
 
 interface Undo {
@@ -55,6 +55,26 @@ function fillTable(el: HTMLElement, cells: { row: number; col: number; text: str
     placed++;
   }
   // tell the editor (TinyMCE / React) that the content changed
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return placed;
+}
+
+/** Questions written inside the box: each answer goes on its blank line (row k = the k-th blank line). */
+function fillTemplate(el: HTMLElement, cells: { row: number; col: number; text: string }[]): number {
+  const spots = blankSpots(el);
+  let placed = 0;
+  for (const c of cells) {
+    const spot = spots[c.row - 1];
+    if (!spot || !c.text) continue;
+    const line = spot.node;
+    const prev = line.data;
+    const text = c.text.replace(/\n+/g, ' ');
+    // a blank after the question on the same line: keep the question, the answer replaces only the blank
+    line.data = spot.inline ? prev.replace(/_{4,}[\s_]*$/, text) : text;
+    undoStack.push({ restore: () => (line.data = prev) });
+    placed++;
+  }
   el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return placed;
@@ -212,7 +232,7 @@ export function fillFields(items: FillItem[], doc: Document = document): FillOut
           return { fieldId: item.fieldId, ok: true };
         case 'richtext': {
           if (item.cells?.length) {
-            const placed = fillTable(el as HTMLElement, item.cells);
+            const placed = !el.querySelector('table') && blankLines(el).length ? fillTemplate(el as HTMLElement, item.cells) : fillTable(el as HTMLElement, item.cells);
             highlight(el);
             return placed === item.cells.length ? { fieldId: item.fieldId, ok: true } : { fieldId: item.fieldId, ok: placed > 0, message: `מולאו ${placed} מתוך ${item.cells.length} תאים בטבלה` };
           }

@@ -99,6 +99,9 @@ describe('English (Moodle) courses', () => {
     expect(questionNumber('Q2')).toBe(2);
     expect(textQuestionNumbers([snap([], 'Question 1\nRead the text.\nQuestion 2 (2 points)\nChoose')])).toEqual([1, 2]);
     expect(orderedRows([{ question: 'Question 2', part: '' }, { question: 'Question 1', part: '' }]).map((r) => r.label)).toEqual(['שאלה 1', 'שאלה 2']);
+    // no numbers in the task (classe): the order of the fields on the page, not Claude's order
+    const f = (pos: number) => `3:w|p2.t0|fabc|${pos}`;
+    expect(orderedRows([{ question: 'מה חושף השליח?', part: '', field_id: f(5) }, { question: 'מהי ההוכחה?', part: '', field_id: f(1) }], [{ field_id: f(3), context: 'משהו' }]).map((r) => r.kind + r.index)).toEqual(['answer1', 'missing0', 'answer0']);
   });
   it('never walks the Moodle quiz navigation (it loads a new page)', () => {
     document.body.innerHTML = `<div id="mod_quiz_navblock">${[1, 2, 3, 4].map((n) => `<a class="qnbutton" href="?page=${n}">${n}</a>`).join('')}</div><textarea></textarea>`;

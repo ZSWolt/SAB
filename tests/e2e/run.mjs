@@ -119,6 +119,14 @@ function mockAnswer(body) {
     ];
     return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'Friendship', answers }));
   }
+  // classe: questions written inside the answer box, a blank line under or after each
+  if (/"template": ?true/.test(text) && text.includes('מה חושף השליח')) {
+    const f = fields.find((x) => x.template);
+    const a = ['שאדיפוס אומץ ונולד בתבאי', 'הוא קיבל אותו כתינוק מרועה', 'שאדיפוס הוא הבן שלה', 'את הרועה'];
+    return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'אדיפוס', answers: [
+      ans(f, { question: '1', answer: a.join('\n'), cells: a.map((text, i) => ({ row: i + 1, col: 1, text })) }),
+    ] }));
+  }
   // classe word bank + sort (markup from a real diagnostics report)
   if (text.includes('אדיפוס מזמן אליו את [[1]]') && text.includes('[[11]]')) {
     const words = ['טירסיאס', 'העיוור', 'רוצח', 'פעולה', 'כועס', 'ליוס', 'קראון', 'נעלב', 'אדיפוס', 'יחסים', 'גלות'];
@@ -256,7 +264,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/classe-editor.html': 'classe-editor.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
@@ -918,6 +926,21 @@ try {
   assert.equal(clRes.send, 0);
   console.log('✓ classe (real markup): 11 words in their blanks, 6 statements sorted, Send never pressed');
   await cl.close();
+
+  // classe: questions inside the editor, each answer on its blank line, questions kept
+  const ce = await ctx.newPage();
+  await ce.goto(`http://localhost:${port}/classe-editor.html`);
+  await ce.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await ce.keyboard.press('Alt+Shift+A');
+  await ce.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
+  const ceText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
+  assert.ok(/"template": ?true/.test(ceText) && ceText.includes('מיהו העד הבא שאדיפוס רוצה לזמן?') && !ceText.includes('already_filled'), 'questions inside the box sent as a table, not as an answer');
+  await ce.click('#sab-helper-host >> text=/מלא הכול בדף/');
+  await ce.waitForFunction(() => !document.querySelector('.ed').textContent.includes('____'), null, { timeout: 20000 });
+  const ceRes = await ce.evaluate(() => ({ p: [...document.querySelectorAll('.ed p')].map((p) => p.textContent), send: window.__send, clear: window.__clear }));
+  assert.deepEqual(ceRes, { p: ['מה חושף השליח לגבי עברו של אדיפוס? שאדיפוס אומץ ונולד בתבאי', 'מהי ההוכחה שלו לכך שדבריו נכונים? הוא קיבל אותו כתינוק מרועה', 'מה יוקסטה הבינה שאדיפוס עדיין לא הבין? שאדיפוס הוא הבן שלה', 'מיהו העד הבא שאדיפוס רוצה לזמן? את הרועה'], send: 0, clear: 0 });
+  console.log('✓ classe: questions inside the answer box answered on their lines, questions kept, Send/Clear never pressed');
+  await ce.close();
 
   // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
   const lit = await ctx.newPage();

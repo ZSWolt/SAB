@@ -18,6 +18,8 @@ export interface FieldInfo {
   pos?: number;
   /** A table inside an editor (a question to answer in a table): every cell's text, '' = empty. */
   table?: { rows: string[][] };
+  /** The table is the questions written inside the answer box, each with a blank line to answer on. */
+  template?: boolean;
 }
 
 /** One table cell to write, by row and column (0-based, header row included). */

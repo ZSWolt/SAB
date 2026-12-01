@@ -91,3 +91,45 @@ describe('clean text on the page', () => {
     expect(ed.textContent).toBe('תשובה לחלק א.תשובה לחלק ב.');
   });
 });
+
+describe('questions written inside the answer box (classe), each with a blank line', () => {
+  const qs = ['מה חושף השליח לגבי עברו של אדיפוס?', 'מהי ההוכחה שלו לכך שדבריו נכונים?'];
+  const line = '_'.repeat(40);
+  it.each([
+    ['paragraphs', `<div contenteditable="true">${qs.map((q) => `<p>${q}</p><p>${line}</p>`).join('')}</div>`],
+    ['line breaks', `<div contenteditable="true">${qs.map((q) => `${q}<br>${line}<br>`).join('')}</div>`],
+  ])('%s: read as a question | answer table, filled on the lines, questions kept, undo restores', (_k, html) => {
+    document.body.innerHTML = `<p>כתבו תשובות קצרות לשאלות הבאות:</p>${html}`;
+    const groups = groupsForTable();
+    const [f] = describeTable(groups);
+    expect(f.template).toBe(true);
+    expect(f.table!.rows).toEqual([['שאלה', 'תשובה'], [qs[0], ''], [qs[1], '']]);
+    expect(f.value).toBeUndefined();
+    const [res] = fillTableFields([{ fieldId: groups[0].id, value: '', option: null, cells: [{ row: 1, col: 1, text: 'שהוא אומץ' }, { row: 2, col: 1, text: 'הוא קיבל אותו מרועה' }] }]);
+    expect(res.ok).toBe(true);
+    const text = document.querySelector('[contenteditable]')!.textContent!;
+    expect(text).toContain(`${qs[0]}`);
+    expect(text).toContain('שהוא אומץ');
+    expect(text).toContain('הוא קיבל אותו מרועה');
+    expect(text).not.toContain('____');
+    undoFill();
+    expect(document.querySelector('[contenteditable]')!.textContent!.split(line).length).toBe(3);
+  });
+  it('blank on the same line as the question: the question stays, the answer replaces only the line', () => {
+    document.body.innerHTML = `<div contenteditable="true">${qs.map((q) => `<p>${q} ${line}</p>`).join('')}</div>`;
+    const groups = groupsForTable();
+    const [f] = describeTable(groups);
+    expect(f.template).toBe(true);
+    expect(f.table!.rows).toEqual([['שאלה', 'תשובה'], [qs[0], ''], [qs[1], '']]);
+    fillTableFields([{ fieldId: groups[0].id, value: '', option: null, cells: [{ row: 1, col: 1, text: 'שהוא אומץ' }, { row: 2, col: 1, text: 'הוא קיבל אותו מרועה' }] }]);
+    expect(Array.from(document.querySelectorAll('p')).map((p) => p.textContent)).toEqual([`${qs[0]} שהוא אומץ`, `${qs[1]} הוא קיבל אותו מרועה`]);
+    undoFill();
+    expect(document.querySelector('p')!.textContent).toBe(`${qs[0]} ${line}`);
+  });
+  it('a box with ordinary text is not a template', () => {
+    document.body.innerHTML = `<div contenteditable="true"><p>התשובה שלי - אדיפוס עיוור.</p></div>`;
+    const [f] = describeTable(groupsForTable());
+    expect(f.template).toBeUndefined();
+    expect(f.value).toContain('אדיפוס');
+  });
+});

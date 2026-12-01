@@ -109,7 +109,7 @@ export function checkCoverage(snaps: TaggedSnapshot[], result: SolveResult, only
   const skippedIds = new Set((result.skipped ?? []).map((s) => s.field_id));
   const missing = snaps.flatMap((s) =>
     s.fields
-      .map((f) => ({ kind: f.kind, field_id: `${s.frameId}:${f.id}`, context: f.context.replace(/\s+/g, ' ').slice(0, 200), ...(f.page ? { page: f.page } : {}), ...(f.table ? { table: f.table.rows } : {}), ...(f.section ? { section: f.section } : {}) }))
+      .map((f) => ({ kind: f.kind, field_id: `${s.frameId}:${f.id}`, context: f.context.replace(/\s+/g, ' ').slice(0, 200), ...(f.page ? { page: f.page } : {}), ...(f.table ? { table: f.table.rows } : {}), ...(f.template ? { template: true } : {}), ...(f.section ? { section: f.section } : {}) }))
       // only real questions count as missing: an empty box without a question next to it is not one
       .filter((f) => (!wanted || wanted.has(f.field_id)) && !counts.has(f.field_id) && !skippedIds.has(f.field_id) && (wanted || f.kind === 'richtext' || f.kind === 'textarea' || looksLikeQuestion(f.context)))
       .map(({ kind: _kind, ...m }) => m),
