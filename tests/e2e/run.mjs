@@ -119,6 +119,17 @@ function mockAnswer(body) {
     ];
     return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'Friendship', answers }));
   }
+  // classe word bank + sort (markup from a real diagnostics report)
+  if (text.includes('אדיפוס מזמן אליו את [[1]]') && text.includes('[[11]]')) {
+    const words = ['טירסיאס', 'העיוור', 'רוצח', 'פעולה', 'כועס', 'ליוס', 'קראון', 'נעלב', 'אדיפוס', 'יחסים', 'גלות'];
+    const o = ['עוצמתו נחשפת למרות הנכות והמוגבלות שלו', 'רואה בעיניים, אך לא רואה את האמת', 'רואה את האמת, על אף שאינו רואה בעיניים', 'מבקש לשתוק ולהסתיר', 'מבקש לחקור ולגלות', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת'];
+    const who = ['טירסיאס', 'אדיפוס', 'טירסיאס', 'טירסיאס', 'אדיפוס', 'אדיפוס'];
+    const base = { item: '', how: null, cells: null, highlights: null, page: null, part: '', option: null, field_id: null };
+    return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'אדיפוס', answers: [
+      { ...base, question: '1', answer: words.map((w, i) => `[[${i + 1}]] ${w}`).join(', '), matches: words.map((from, i) => ({ from, to: String(i + 1) })) },
+      { ...base, question: '2', answer: 'מיון', matches: o.map((from, i) => ({ from, to: who[i] })) },
+    ] }));
+  }
   // CET sort only (the harder page)
   if (text.includes('[פעילות מיון') && !text.includes('[פעילות השלמה מבנק מילים')) {
     const o = ['עוצמתו נחשפת למרות הנכות והמוגבלות שלו', 'רואה בעיניים, אך לא רואה את האמת', 'רואה את האמת, על אף שאינו רואה בעיניים', 'מבקש לשתוק ולהסתיר', 'מבקש לחקור ולגלות', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת'];
@@ -245,7 +256,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
@@ -890,6 +901,23 @@ try {
     'מבקש לשתוק ולהסתיר': 'טירסיאס', 'מבקש לחקור ולגלות': 'אדיפוס', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת': 'אדיפוס' }, send: 0 });
   console.log('✓ CET sort (harder markup): recognized from CSS text / dashed areas, all 6 sorted, Send never pressed');
   await cs.close();
+
+  // classe (markup copied from a real diagnostics report): word bank with a hidden list per blank, and sort into groups
+  const cl = await ctx.newPage();
+  await cl.goto(`http://localhost:${port}/classe-activities.html`);
+  await cl.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await cl.keyboard.press('Alt+Shift+A');
+  await cl.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
+  const clText = requests.at(-1).body.messages[0].content.map((c) => c.text ?? '').join('\n');
+  assert.ok(clText.includes('[פעילות השלמה מבנק מילים') && clText.includes('[[11]]') && clText.includes('קטגוריות: 1. אדיפוס | 2. טירסיאס'), 'classe word bank and sort described');
+  await cl.click('#sab-helper-host >> text=/מלא הכול בדף/');
+  await cl.waitForFunction(() => Object.keys(window.__words).length === 11 && Object.keys(window.__sorted).length === 6, null, { timeout: 30000 });
+  const clRes = await cl.evaluate(() => ({ w: Object.values(window.__words), s: window.__sorted, send: window.__send }));
+  assert.deepEqual(clRes.w, ['טירסיאס', 'העיוור', 'רוצח', 'פעולה', 'כועס', 'ליוס', 'קראון', 'נעלב', 'אדיפוס', 'יחסים', 'גלות']);
+  assert.equal(clRes.s['מבקש לחקור ולגלות'], 'אדיפוס');
+  assert.equal(clRes.send, 0);
+  console.log('✓ classe (real markup): 11 words in their blanks, 6 statements sorted, Send never pressed');
+  await cl.close();
 
   // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
   const lit = await ctx.newPage();

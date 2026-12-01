@@ -200,7 +200,8 @@ export async function runActivity(act: { matches?: { from: string; to: string }[
       return Number.isFinite(n) && sort.categories[n - 1] ? sort.categories[n - 1] : sort.categories.find((c) => norm(c.name) === norm(to)) ?? sort.categories.find((c) => norm(c.name).includes(norm(to)) || norm(to).includes(norm(c.name)));
     };
     // a sorting pair: its item is one of the statements (a blank number "1" is not a category)
-    const isItem = (m: { from: string }) => sort.items.some((x) => norm(x.textContent ?? '') === norm(m.from));
+    const same = (a: string, b: string) => norm(a) === norm(b) || (norm(b).length >= 8 && (norm(a).includes(norm(b)) || norm(b).includes(norm(a))));
+    const isItem = (m: { from: string }) => sort.items.some((x) => same(x.textContent ?? '', m.from));
     const mine = rest.filter((m) => isItem(m) && catOf(m.to));
     rest = rest.filter((m) => !(isItem(m) && catOf(m.to)));
     for (const cat of sort.categories) {
@@ -209,14 +210,14 @@ export async function runActivity(act: { matches?: { from: string; to: string }[
       // select every item of this category, then press the category's area
       for (const m of list) {
         out.total++;
-        const item = sort.items.find((x) => norm(x.textContent ?? '') === norm(m.from)) ?? findByText(m.from, doc);
+        const item = sort.items.find((x) => norm(x.textContent ?? '') === norm(m.from)) ?? sort.items.find((x) => same(x.textContent ?? '', m.from)) ?? findByText(m.from, doc);
         if (!item) {
           out.misses.push(m.from);
           continue;
         }
         // click the innermost element with the statement's text (that's where pages put the handler);
         // if nothing on it changed, click the box itself
-        const deep = deepest(item, m.from);
+        const deep = deepest(item, item.textContent ?? m.from);
         const before = stateOf(item);
         press(deep);
         await sleep(120);
@@ -251,7 +252,14 @@ export async function runActivity(act: { matches?: { from: string; to: string }[
         out.misses.push(m.from);
         continue;
       }
-      const filled = () => norm(blank.textContent ?? '').includes(norm(m.from)) || blank.contains(word);
+      // classe shows the chosen word next to the blank (same '.box_and_blank'), and keeps a hidden list per blank
+      const group = blank.closest<HTMLElement>('.box_and_blank');
+      const list = group?.querySelector('select');
+      const filled = () =>
+        norm(blank.textContent ?? '').includes(norm(m.from)) ||
+        blank.contains(word) ||
+        (!!group && norm(Array.from(group.querySelectorAll('.text-in-select')).filter((e) => !e.querySelector('select')).map((e) => e.textContent).join(' ')).includes(norm(m.from))) ||
+        (!!list && norm(list.selectedOptions[0]?.textContent ?? '') === norm(m.from));
       press(word);
       await sleep(120);
       press(blank);
@@ -262,6 +270,16 @@ export async function runActivity(act: { matches?: { from: string; to: string }[
       }
       if (!filled()) drag(word, blank);
       await sleep(100);
+      if (!filled() && list) {
+        // the blank's own list: choose the word there (AngularJS listens to 'change')
+        const i = Array.from(list.options).findIndex((o) => norm(o.textContent ?? '') === norm(m.from));
+        if (i >= 0) {
+          list.selectedIndex = i;
+          list.dispatchEvent(new Event('input', { bubbles: true }));
+          list.dispatchEvent(new Event('change', { bubbles: true }));
+          await sleep(100);
+        }
+      }
       if (filled()) out.done++;
       else out.misses.push(`${m.from} → ${m.to}`);
     }

@@ -73,7 +73,8 @@ function boxGroups(doc: Document, maxWords: number, minWords = 1): HTMLElement[]
   const out: HTMLElement[][] = [];
   doc.querySelectorAll<HTMLElement>('div, ul, ol, section, span, p').forEach((g) => {
     if (g.closest(SKIP)) return;
-    const kids = Array.from(g.children) as HTMLElement[];
+    // empty spacers between the boxes (classe puts one first) don't count
+    const kids = (Array.from(g.children) as HTMLElement[]).filter((k) => clean(k.textContent ?? '') || k.querySelector('input, textarea, select'));
     if (kids.length < 3 || kids.some((k) => k.querySelector('input, textarea, select'))) return;
     const ok = kids.every((k) => {
       const t = clean(k.textContent ?? '');
@@ -93,14 +94,22 @@ function boxGroups(doc: Document, maxWords: number, minWords = 1): HTMLElement[]
 /** Empty blanks inside a text: empty inline boxes with an underline or a blank-like class. */
 function blanksIn(doc: Document): HTMLElement[] {
   const view = doc.defaultView;
-  return Array.from(doc.querySelectorAll<HTMLElement>('span, u, ins, div, b')).filter((el) => {
-    if (el.closest(SKIP) || el.children.length || clean(el.textContent ?? '') && !/^_+$/.test(clean(el.textContent ?? ''))) return false;
-    const parentText = clean(el.parentElement?.textContent ?? '');
-    if (parentText.length < 15) return false;
+  // 2: underlined or a button, 1: only a blank-like class, 0: not a blank
+  const score = (el: HTMLElement) => {
     const st = view?.getComputedStyle(el);
     const underlined = !!st && st.borderBottomStyle !== 'none' && st.borderBottomStyle !== '' && parseFloat(st.borderBottomWidth || '0') > 0;
-    return underlined || BLANK_CLASS.test(el.className) || el.getAttribute('role') === 'button';
+    return underlined || el.getAttribute('role') === 'button' ? 2 : BLANK_CLASS.test(el.className) ? 1 : 0;
+  };
+  const found = Array.from(doc.querySelectorAll<HTMLElement>('span, u, ins, div, b')).filter((el) => {
+    if (el.closest(SKIP) || el.children.length || clean(el.textContent ?? '') && !/^_+$/.test(clean(el.textContent ?? ''))) return false;
+    // the text around it: the parent, or up to 2 more levels (classe wraps each blank alone)
+    let up = el.parentElement;
+    for (let i = 0; up && i < 2 && clean(up.textContent ?? '').length < 15; i++) up = up.parentElement;
+    if (clean(up?.textContent ?? '').length < 15) return false;
+    return score(el) > 0;
   });
+  // one blank per spot: of two side by side (classe: a drop area next to the underlined box), the stronger one
+  return found.filter((el) => !found.some((o) => o !== el && o.parentElement === el.parentElement && score(o) > score(el)));
 }
 
 export interface WordBank { blanks: HTMLElement[]; words: HTMLElement[]; host: HTMLElement }
@@ -186,8 +195,15 @@ export function describeGeneric(doc: Document = document): string {
   const bank = wordBank(doc);
   if (bank) {
     bank.blanks.forEach((b, i) => b.setAttribute('data-sab-zone', String(i + 1)));
+    // not part of the text: the word bank itself, hidden lists (classe keeps a <select> per blank), hidden parts
+    const drop = [...bank.words, ...Array.from(bank.host.querySelectorAll<HTMLElement>('select, [hidden], .ng-hide'))];
+    drop.forEach((d) => d.setAttribute('data-sab-drop', ''));
     const copy = bank.host.cloneNode(true) as HTMLElement;
     bank.blanks.forEach((b) => b.removeAttribute('data-sab-zone'));
+    drop.forEach((d) => d.removeAttribute('data-sab-drop'));
+    copy.querySelectorAll('[data-sab-drop]').forEach((d) => d.remove());
+    // shortcut: classe shows the chosen word in a '.text-in-select' box next to the blank; not the text — revisit when classe changes its markup
+    copy.querySelectorAll('.box_and_blank > :not(span)').forEach((d) => !d.querySelector('[data-sab-zone]') && !d.matches('[data-sab-zone]') && d.remove());
     copy.querySelectorAll('[data-sab-zone]').forEach((z) => z.replaceWith(doc.createTextNode(` [[${z.getAttribute('data-sab-zone')}]] `)));
     out.push(`[פעילות השלמה מבנק מילים: לוחצים על מילה ואז על החור]\nהטקסט (החורים מסומנים [[מספר]]):\n${clean(copy.textContent ?? '')}\nמילים לבחירה: ${bank.words.map((w) => clean(w.textContent ?? '')).join(' | ')}`);
   }
