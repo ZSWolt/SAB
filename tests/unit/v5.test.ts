@@ -127,6 +127,17 @@ describe('defaults', () => {
 import { buildPageText } from '../../src/ai/prompt';
 import { wantsOnlyEmpty } from '../../src/content/ui/panel';
 
+describe('literary answer structure', () => {
+  it('only when turned on: opening, quote + explanation, closing; in solve, check-me and chat', async () => {
+    const { systemPrompt, reviewSystemPrompt } = await import('../../src/ai/prompt');
+    expect(systemPrompt(DEFAULT_SETTINGS, { literary: true })).toContain('## מבנה תשובה ספרותית');
+    expect(systemPrompt(DEFAULT_SETTINGS, { literary: true })).toContain('פתיחה: משפט שמציג את היצירה');
+    expect(systemPrompt(DEFAULT_SETTINGS)).not.toContain('## מבנה תשובה ספרותית');
+    expect(reviewSystemPrompt(DEFAULT_SETTINGS, { literary: true })).toContain('אם חסרה פתיחה');
+    expect(chatSystemPrompt(DEFAULT_SETTINGS, { literary: true })).toContain('## מבנה תשובה ספרותית');
+  });
+});
+
 describe('the chat answers questions', () => {
   it('a question gets an answer in words; only an explicit request changes answers', () => {
     const p = chatSystemPrompt(DEFAULT_SETTINGS);

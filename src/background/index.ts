@@ -547,7 +547,7 @@ chrome.runtime.onConnect.addListener((port) => {
       };
 
       if (req.mode === 'review') {
-        const review = await reviewWithClaude(settings, reviewSystemPrompt(settings), content, callbacks, abort.signal);
+        const review = await reviewWithClaude(settings, reviewSystemPrompt(settings, { literary: req.literary }), content, callbacks, abort.signal);
         finishSteps();
         review.items = enrich(review.items, snaps, true);
         review.costUsd += videoCost;
@@ -556,7 +556,7 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
       }
 
-      let result = await solveWithClaude(settings, systemPrompt(settings), content, callbacks, abort.signal);
+      let result = await solveWithClaude(settings, systemPrompt(settings, { literary: req.literary }), content, callbacks, abort.signal);
       // an answer written without its field (or with a wrong id) goes to the field of its question
       result.answers = enrich(attachOrphans(result.answers, snaps), snaps);
       // the task map: no answers for helper prompts, and every part of every question answered
@@ -573,7 +573,7 @@ chrome.runtime.onConnect.addListener((port) => {
           try {
             const more = await solveWithClaude(
               settings,
-              systemPrompt(settings),
+              systemPrompt(settings, { literary: req.literary }),
               buildContent({ ...promptInput, onlyFields: gap.missing.map((m) => m.field_id), onlyReason: 'missing', missingText: gap.missingText, missingParts: parts }),
               callbacks,
               abort.signal,
@@ -649,7 +649,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const post = (m: PortMessage) => alive && port.postMessage(m);
   const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
 
-  port.onMessage.addListener(async (req: { messages: ChatMessage[]; result?: SolveResult | null }) => {
+  port.onMessage.addListener(async (req: { messages: ChatMessage[]; result?: SolveResult | null; literary?: boolean }) => {
     if (tabId === undefined) return;
     try {
       const settings = await getSettings();
@@ -671,7 +671,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
       const reply = await chatWithClaude(
         settings,
-        chatSystemPrompt(settings),
+        chatSystemPrompt(settings, { literary: req.literary }),
         buildChatContent({ snaps, stories, result, previousPages: previousPagesSummary(task, hash) }, req.messages),
         {
           onSearch: (q) => post({ type: 'status', text: `מחפש: ${q}` }),

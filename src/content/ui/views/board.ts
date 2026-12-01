@@ -44,6 +44,9 @@ function idle(s: UIState, a: Actions, d: Drafts): Rendered {
   const note = h('textarea', { placeholder: 'הערה ל-Claude, למשל רק שאלה 3 או באנגלית', 'aria-label': 'הערה ל-Claude', style: 'min-height:56px' }) as HTMLTextAreaElement;
   note.value = d.note;
   note.addEventListener('input', () => (d.note = note.value));
+  const lit = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  lit.checked = d.literary;
+  lit.addEventListener('change', () => a.setLiterary(lit.checked));
   const empty = h('input', { type: 'checkbox' }) as HTMLInputElement;
   empty.checked = d.onlyEmpty;
   empty.addEventListener('change', () => (d.onlyEmpty = empty.checked));
@@ -60,6 +63,7 @@ function idle(s: UIState, a: Actions, d: Drafts): Rendered {
       lastWork(s, a),
       scanCard(s, a),
       h('label', { class: 'field' }, 'הערה ל-Claude', note),
+      h('label', { class: 'check', title: 'נשמר למשימה הזאת בלבד' }, lit, 'מבנה תשובה ספרותית (פתיחה, ציטוט והסבר, סיום)'),
       h('label', { class: 'check' }, empty, 'רק שאלות שעוד לא עניתי עליהן'),
       h('label', { class: 'check' }, shot, 'צרף צילום מסך לשאלות עם תמונה או גרף'),
     ],

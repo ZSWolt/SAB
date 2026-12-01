@@ -28,6 +28,7 @@ export interface Actions {
   openStoryBar(): void;
   pickStory(): void;
   addStoryFiles(files: FileList | File[]): void;
+  setLiterary(on: boolean): void;
   removeStoryFile(i: number): void;
   exportStructure(): void;
   openHistory(key: string): void;
@@ -54,6 +55,8 @@ export interface Drafts {
   onlyEmpty: boolean;
   /** Files added in the story tab, sent as the story. */
   storyFiles: StoryFile[];
+  /** "Literary answer structure" for this task (saved per task). */
+  literary: boolean;
   manualStory: string;
   chat: string;
 }

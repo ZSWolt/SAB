@@ -194,6 +194,8 @@ export interface SolveRequest {
   onlyEmpty?: boolean;
   /** Files the student added as the story. */
   storyFiles?: StoryFile[];
+  /** "Literary answer structure" is on for this task. */
+  literary?: boolean;
   /** Questions in the text (by number) to answer now ("complete the missing"). */
   missingText?: number[];
   /** Parts of questions (task map) to answer now ("complete the missing"). */

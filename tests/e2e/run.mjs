@@ -834,6 +834,28 @@ try {
   console.log('✓ H5P types: multichoice by Space, true/false, blanks, drag-the-words by keyboard, mark the words; Check never pressed');
   await ht.close();
 
+  // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
+  const lit = await ctx.newPage();
+  await lit.goto(`http://localhost:${port}/task.html?attempt=301`);
+  await lit.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await lit.keyboard.press('Alt+Shift+S');
+  await lit.click('#sab-helper-host >> label.check >> text=/מבנה תשובה ספרותית/');
+  await lit.click('#sab-helper-host >> .btn.primary.big');
+  await lit.waitForSelector('#sab-helper-host >> .rl >> text=/\\d+\\/\\d+/', { timeout: 30000 });
+  const litSys = (r) => (Array.isArray(r.body.system) ? r.body.system.map((b) => b.text).join('\n') : String(r.body.system));
+  assert.ok(litSys(requests.at(-1)).includes('## מבנה תשובה ספרותית'), 'the structure rule is sent when on');
+  await lit.reload();
+  await lit.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await lit.keyboard.press('Alt+Shift+S');
+  await lit.click('#sab-helper-host >> .tabbar >> text=לוח');
+  assert.equal(await lit.isChecked('#sab-helper-host >> label.check:has-text("מבנה תשובה ספרותית") input'), true, 'remembered for this task');
+  await lit.goto(`http://localhost:${port}/many.html`);
+  await lit.waitForSelector('#sab-helper-host', { state: 'attached' });
+  await lit.keyboard.press('Alt+Shift+S');
+  assert.equal(await lit.isChecked('#sab-helper-host >> label.check:has-text("מבנה תשובה ספרותית") input'), false, 'off in another task');
+  console.log('✓ literary answer structure: per-task switch, sent with the request, remembered for that task only');
+  await lit.close();
+
   // a question left without an answer is completed automatically in the same solve
   skipIframeField = 1;
   const auto = await ctx.newPage();

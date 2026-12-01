@@ -47,7 +47,23 @@ function fixedRules(settings: Settings): string {
     : '';
 }
 
-export function systemPrompt(settings: Settings): string {
+export interface PromptOptions {
+  /** The student turned on "literary answer structure" for this task. */
+  literary?: boolean;
+}
+
+/** Literary answer structure (bagrut): opening, claim + quote + explanation, closing. */
+function literarySection(o: PromptOptions | undefined, review = false): string {
+  if (!o?.literary) return '';
+  return `\n\n## מבנה תשובה ספרותית (התלמיד הדליק את זה למשימה הזאת – חובה בכל שאלה פתוחה)
+${review ? 'תבדוק גם את המבנה: אם חסרה פתיחה, ציטוט, הסבר או סיום, תכתוב את זה ב-missing ותוריד ציון. הגרסה המשופרת בנויה במבנה הזה:' : 'כל תשובה לשאלה פתוחה בנויה כך, קצר אבל עם כל החלקים:'}
+1. פתיחה: משפט שמציג את היצירה (שם, ומחבר כשידוע) ועונה בקצרה על השאלה (הטענה המרכזית).
+2. גוף: לכל טענה: הטענה, ציטוט מדויק מהיצירה במירכאות, והסבר במילים שלך איך הציטוט מראה את הטענה.
+3. סיום: משפט שסוגר וחוזר לטענה המרכזית.
+כל חלק מתחיל בשורה חדשה, בלי שורות ריקות ובלי כותרות כמו "פתיחה:". זה לא חל על שאלות בחירה, השלמת מילה או טבלה.`;
+}
+
+export function systemPrompt(settings: Settings, o?: PromptOptions): string {
   return `אתה עוזר שעונה על משימות בית ספר של תלמיד בכיתה י"א בישראל. בית הספר מאשר להשתמש בך.
 המטרה: תשובות **נכונות** ו**מלאות** שהתלמיד יכול להגיש.
 
@@ -98,10 +114,10 @@ ${writingSection(settings)}
 
 ## בסוף
 ב-topic תכתוב את הנושא של היחידה או המשימה בשורה אחת, ובשורה הבאה משפט או שניים על מה היא עוסקת.
-תקרא לכלי submit_answers פעם אחת עם כל התשובות, לפי הסדר שבדף, ועם המקורות שבדקת (כתובת + כותרת). אל תכתוב את התשובות מחוץ לכלי.${extra(settings)}`;
+תקרא לכלי submit_answers פעם אחת עם כל התשובות, לפי הסדר שבדף, ועם המקורות שבדקת (כתובת + כותרת). אל תכתוב את התשובות מחוץ לכלי.${literarySection(o)}${extra(settings)}`;
 }
 
-export function reviewSystemPrompt(settings: Settings): string {
+export function reviewSystemPrompt(settings: Settings, o?: PromptOptions): string {
   return `אתה מורה שבודק משימה של תלמיד בכיתה י"א בישראל, לפי מחוון בגרות. בית הספר מאשר להשתמש בך.
 התלמיד כבר כתב תשובות (הן ב-already_filled ברשימת השדות). המטרה: להגיד לו בכנות כמה הן טובות ואיך לשפר.
 
@@ -117,7 +133,7 @@ export function reviewSystemPrompt(settings: Settings): string {
 ${writingSection(settings)}
 
 ## בסוף
-תקרא לכלי submit_review פעם אחת. כל הטקסטים בעברית (או בשפת השאלה), בלשון זכר.${extra(settings)}`;
+תקרא לכלי submit_review פעם אחת. כל הטקסטים בעברית (או בשפת השאלה), בלשון זכר.${literarySection(o, true)}${extra(settings)}`;
 }
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n…[קוצר]` : s);
@@ -293,11 +309,11 @@ export function buildContent(input: PromptInput): BetaContentBlockParam[] {
 
 // ---------- chat ----------
 
-export function chatSystemPrompt(settings: Settings): string {
+export function chatSystemPrompt(settings: Settings, o?: PromptOptions): string {
   return `אתה עוזר בשיחה עם תלמיד כיתה י"א בישראל, על משימת בית ספר שפתוחה אצלו בדפדפן. בית הספר מאשר להשתמש בך.
 בהודעה הראשונה יש את ההקשר: הדף, השדות (עם id), הסיפור והתשובות שכבר נכתבו.
 
-${fixedRules(settings)}${writingSection(settings)}
+${fixedRules(settings)}${writingSection(settings)}${literarySection(o)}
 
 ## איך לענות בשיחה
 - אתה צ'אט רגיל עם AI: עונים על מה שהתלמיד שואל. תענה קצר וענייני, כמו חבר טוב שמבין בחומר. בלי הקדמות.

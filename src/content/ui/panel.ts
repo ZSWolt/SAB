@@ -12,6 +12,7 @@ import { createStore, initialState, resolveTheme, upsertStep, type AnswersMode, 
 import { PANEL_CSS } from './styles';
 import { readStoryFile } from './storyFiles';
 import { cleanFillText } from '../fill';
+import { taskKey } from '../../background/tasks';
 import { fixStructure } from '../../shared/aiScore';
 import { answersView } from './views/answers';
 import { boardView } from './views/board';
@@ -63,7 +64,7 @@ export class Panel {
   private chatPort: chrome.runtime.Port | null = null;
   private store = createStore({ ...initialState(), storySite: isStorySite() });
   private lastTab: Tab | null = null;
-  private drafts: Drafts = { note: '', shot: false, onlyEmpty: false, manualStory: '', storyFiles: [], chat: '' };
+  private drafts: Drafts = { note: '', shot: false, onlyEmpty: false, manualStory: '', storyFiles: [], literary: false, chat: '' };
   private port: chrome.runtime.Port | null = null;
   private prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)');
   private scannedOnce = false;
@@ -81,6 +82,13 @@ export class Panel {
     this.render();
 
     chrome.storage.local.get('uiHidden').then(({ uiHidden }) => this.setHidden(!!uiHidden, false));
+    // "literary answer structure" is remembered per task
+    chrome.storage.local.get('literaryTasks').then(({ literaryTasks }) => {
+      if ((literaryTasks as Record<string, boolean> | undefined)?.[taskKey(location.href)]) {
+        this.drafts.literary = true;
+        this.render();
+      }
+    });
     this.loadSettings();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.settings) this.loadSettings();
@@ -305,7 +313,7 @@ export class Panel {
     });
     // "only what I haven't answered": the checkbox, or the same thing written in the note
     const onlyEmpty = mode === 'solve' && !extra.onlyFields && !extra.missingText && !extra.missingParts && (this.drafts.onlyEmpty || wantsOnlyEmpty(this.drafts.note));
-    port.postMessage({ mode, note: this.drafts.note, manualStory: this.drafts.manualStory, storyFiles: this.drafts.storyFiles, screenshot, onlyEmpty, ...extra } satisfies SolveRequest);
+    port.postMessage({ mode, note: this.drafts.note, manualStory: this.drafts.manualStory, storyFiles: this.drafts.storyFiles, literary: this.drafts.literary, screenshot, onlyEmpty, ...extra } satisfies SolveRequest);
   }
 
   private onPortMessage(m: PortMessage) {
@@ -380,7 +388,7 @@ export class Panel {
       if (this.store.get().chatBusy) this.store.set({ chatBusy: false, chatLive: '' });
     });
     // the answers on screen go along, so "תקצר את תשובה 1" means the answer the student sees as 1
-    port.postMessage({ messages: chat, result: s.savedElsewhere ? null : s.result });
+    port.postMessage({ messages: chat, result: s.savedElsewhere ? null : s.result, literary: this.drafts.literary });
     send({ type: 'chat-save', chat }).catch(() => {});
   }
 
@@ -483,6 +491,15 @@ export class Panel {
         setTimeout(() => this.scan(), 1200);
       },
       pickStory: () => this.pickStory(),
+      setLiterary: async (on: boolean) => {
+        this.drafts.literary = on;
+        const { literaryTasks } = await chrome.storage.local.get('literaryTasks');
+        const map = { ...((literaryTasks as Record<string, boolean>) ?? {}) };
+        if (on) map[taskKey(location.href)] = true;
+        else delete map[taskKey(location.href)];
+        await chrome.storage.local.set({ literaryTasks: map });
+        this.toast(on ? 'מבנה תשובה ספרותית: דלוק למשימה הזאת' : 'מבנה תשובה ספרותית: כבוי');
+      },
       addStoryFiles: async (files) => {
         for (const f of Array.from(files)) {
           try {
