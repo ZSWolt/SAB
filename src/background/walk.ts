@@ -37,10 +37,38 @@ export function parseWalkId(id: string): { page: number; tab: number; token: str
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The frame that holds the page buttons / tabs, per browser tab (the player's iframe on some sites). */
+const navFrame = new Map<number, number>();
+
+const navScore = (o: NavOutline) => o.pages * 100 + (o.tabs?.length ?? 0);
+
 export async function nav(tabId: number, op: { op: 'outline' | 'goto' | 'hide' | 'show'; page?: number; tab?: number }): Promise<NavOutline | null> {
-  const res = await inAllFrames<NavOutline>(tabId, '__sabNav', [op], [0]).catch(() => []);
+  const ok = (r: unknown): r is NavOutline => !!r && typeof r === 'object';
+  if (op.op === 'outline') {
+    // every frame: the page buttons may live inside an iframe (a player)
+    const res = (await inAllFrames<NavOutline>(tabId, '__sabNav', [op]).catch(() => [])).filter((r) => ok(r.result));
+    // an iframe's buttons are used only when the top frame has neither pages nor tabs
+    const top = res.find((r) => r.frameId === 0) ?? null;
+    const best = top && navScore(top.result) > 0 ? top : res.reduce<(typeof res)[number] | null>((b, r) => (!b || navScore(r.result) > navScore(b.result) ? r : b), top);
+    if (!best) return null;
+    navFrame.set(tabId, best.frameId);
+    return best.result;
+  }
+  // hide / show the helper: always the top frame (the panel lives there); goto: the frame with the buttons
+  const frame = op.op === 'goto' ? navFrame.get(tabId) ?? 0 : 0;
+  const res = await inAllFrames<NavOutline>(tabId, '__sabNav', [op], [frame]).catch(() => []);
   const r = res[0]?.result;
-  return r && typeof r === 'object' ? r : null;
+  if (ok(r)) return r;
+  if (op.op === 'goto' && frame !== 0) {
+    // the frame was rebuilt: find the buttons again and retry once
+    const again = await nav(tabId, { op: 'outline' });
+    const next = navFrame.get(tabId);
+    if (again && next !== undefined && next !== frame) {
+      const retry = await inAllFrames<NavOutline>(tabId, '__sabNav', [op], [next]).catch(() => []);
+      if (ok(retry[0]?.result)) return retry[0].result;
+    }
+  }
+  return null;
 }
 
 /** Same frame, same text and same fields = the same screen seen again (a writing desk on several pages). */

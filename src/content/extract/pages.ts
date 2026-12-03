@@ -19,14 +19,59 @@ export interface Pagination {
 }
 
 const MAX_PAGES = 30;
-const ACTIVE_RE = /(^|[\s_-])(active|current|selected|is-active|is-current|on|chosen)($|[\s_-])/i;
+const ACTIVE_RE = /(^|[\s_-])(active|current|cur|selected|is-active|is-current|on|chosen)($|[\s_-])/i;
+
+/** Text for screen readers only (sr-only, visually-hidden, clip: rect(0…)): not what a page button shows. */
+const SR_CLASS = /(^|[\s])(sr-only|visually-hidden|visuallyhidden|screen-reader-text|screen-reader-only|offscreen|a11y-hidden|cdk-visually-hidden|hidden-accessible|element-invisible)($|[\s])/i;
+function srOnly(el: Element): boolean {
+  if (SR_CLASS.test(el.getAttribute('class') ?? '')) return true;
+  const st = el.ownerDocument.defaultView?.getComputedStyle(el);
+  return !!st && st.position === 'absolute' && (/rect\(0/.test(st.clip) || st.clipPath === 'inset(50%)' || (parseFloat(st.width) <= 1 && parseFloat(st.height) <= 1 && st.overflow === 'hidden'));
+}
+
+/** What a button shows: its text without screen-reader-only parts. */
+export function shownLabel(el: Element): string {
+  return getText(el, { exclude: srOnly }).replace(/\s+/g, ' ').trim();
+}
+
+/** "עמוד 2", "page 2", "2 מתוך 4", "Slide 2", or just "2" (in aria-label, title or CSS ::before). */
+const LABEL_NUM = /^(?:(?:עמוד|דף|שקופית|מסך|שלב|page|slide|screen|step)\s*)?(\d{1,2})(?:\s*(?:מתוך|of|\/)\s*\d{1,2})?$/i;
+
+function labelNumber(el: Element): number | null {
+  const view = el.ownerDocument.defaultView;
+  const pseudo = (p: string) => (view?.getComputedStyle(el, p).content ?? '').replace(/^["']|["']$/g, '');
+  for (const t of [el.getAttribute('aria-label'), el.getAttribute('title'), pseudo('::before'), pseudo('::after')]) {
+    const m = LABEL_NUM.exec((t ?? '').trim());
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
 
 function ownNumber(el: Element): number | null {
-  const t = getText(el).trim();
-  if (!/^\d{1,2}$/.test(t)) return null;
-  // the deepest element with this text (<li><a>1</a></li> → the <a>)
-  for (const c of Array.from(el.children)) if (getText(c).trim() === t) return null;
-  return Number(t);
+  const t = shownLabel(el);
+  if (/^\d{1,2}$/.test(t)) {
+    // the deepest element with this text (<li><a>1</a></li> → the <a>)
+    for (const c of Array.from(el.children)) if (shownLabel(c) === t) return null;
+    return Number(t);
+  }
+  // an icon-like button with no text: its number in aria-label / title / ::before (the deepest one)
+  if (t) return null;
+  const n = labelNumber(el);
+  if (n === null || Array.from(el.querySelectorAll('*')).some((c) => labelNumber(c) === n)) return null;
+  return n;
+}
+
+/** For the diagnostics report: everything that looks like a page number, and why it was or wasn't used. */
+export function pagerCandidates(doc: Document = document): object {
+  const out: object[] = [];
+  doc.querySelectorAll('button, a, li, span, div, [role="button"], [role="tab"], [role="link"]').forEach((el) => {
+    const shown = shownLabel(el);
+    const num = /^\d{1,2}$/.test(shown) || (!shown && labelNumber(el) !== null);
+    if (!num || out.length >= 40 || Array.from(el.children).some((c) => shownLabel(c) === shown && shown)) return;
+    out.push({ t: el.tagName.toLowerCase(), txt: getText(el).replace(/\s+/g, ' ').trim().slice(0, 30), shown, aria: el.getAttribute('aria-label') ?? undefined, c: (el.getAttribute('class') ?? '').slice(0, 60), pc: (el.parentElement?.getAttribute('class') ?? '').slice(0, 60), n: ownNumber(el), ok: isCandidate(el) });
+  });
+  const st = findStepper(doc);
+  return { found: findPagination(doc)?.buttons.length ?? 0, stepper: st ? [btnLabel(st.prev), btnLabel(st.next)] : null, candidates: out };
 }
 
 function isCandidate(el: Element): boolean {
@@ -103,7 +148,8 @@ export function findPagination(doc: Document = document): Pagination | null {
       const onlyNumbers = list.every(({ el, n }) => {
         let item: Element = el;
         while (item.parentElement && item.parentElement !== container) item = item.parentElement;
-        return getText(item).trim() === String(n);
+        const shown = shownLabel(item);
+        return shown === String(n) || (!shown && labelNumber(el) === n);
       });
       if (!onlyNumbers) continue;
       const nums = list.map((c) => c.n);
@@ -207,6 +253,18 @@ function quiet(doc: Document, quietMs: number, maxMs: number): Promise<void> {
 }
 
 /** Clicks page `page` (finding the buttons again, since they may have been rebuilt) and waits. */
+/** A real-looking click at the element's center: pointer, mouse and click events. */
+function pressAt(el: Element) {
+  const r = el.getBoundingClientRect();
+  const p = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true, composed: true };
+  const ptr = (type: string) => typeof PointerEvent === 'function' && el.dispatchEvent(new PointerEvent(type, { ...p, pointerId: 1, isPrimary: true }));
+  ptr('pointerdown');
+  el.dispatchEvent(new MouseEvent('mousedown', p));
+  ptr('pointerup');
+  el.dispatchEvent(new MouseEvent('mouseup', p));
+  el.dispatchEvent(new MouseEvent('click', p));
+}
+
 export async function goToPage(page: number, doc: Document = document): Promise<boolean> {
   const first = findPagination(doc);
   if (!first) return false;
@@ -216,8 +274,14 @@ export async function goToPage(page: number, doc: Document = document): Promise<
   if (!pg || !btn) return false;
   report({ page, total: pg.buttons.length, waiting: false });
   if (pg.current === page) return true;
-  btn.click();
+  pressAt(btn);
   await settle(doc);
+  // the handler may sit on the wrapper (or the page reacts only to real pointer events): try the parent
+  const after = findPagination(doc);
+  if (after && after.current !== page && btn.parentElement && shownLabel(btn.parentElement) === shownLabel(btn)) {
+    pressAt(btn.parentElement);
+    await settle(doc);
+  }
   return true;
 }
 
@@ -400,19 +464,90 @@ export interface NavOutline {
 export function navOutline(doc: Document = document): NavOutline {
   const pg = findPagination(doc);
   const sec = findSectionTabs(doc);
+  const steps = !pg && stepper?.href === location.href ? stepper : null;
   return {
-    pages: pg?.buttons.length ?? 0,
-    page: pg?.current ?? 1,
+    pages: pg?.buttons.length ?? steps?.total ?? 0,
+    page: pg?.current ?? steps?.pos ?? 1,
     tabs: sec?.labels ?? null,
     tab: sec?.current ?? 0,
     cet: /(^|\.)cet\.ac\.il$/.test(location.hostname) || !!doc.querySelector('meta[name="sab-section-tabs"]'),
   };
 }
 
-/** Goes to page `page` (if there are page buttons) and then tab `tab` (if given), and waits. */
+// ---------- no page numbers, only "next" / "previous" buttons ----------
+
+const NEXT_RE = /^(הבא|הבאה|לעמוד הבא|לשקופית הבאה|לדף הבא|קדימה|next|next page|next slide|forward)$/i;
+const PREV_RE = /^(הקודם|הקודמת|לעמוד הקודם|לשקופית הקודמת|לדף הקודם|אחורה|previous|prev|previous page|previous slide|back)$/i;
+/** Never pressed while walking: submit, send, finish, exit, check. */
+const NEVER_RE = /הגש|שלח|שליחה|סיום|סיים|יציאה|צא|בדיקה|בדוק|submit|send|finish|exit|check|done/i;
+
+const btnLabel = (el: Element) => (el.getAttribute('aria-label') || el.getAttribute('title') || shownLabel(el)).replace(/\s+/g, ' ').trim();
+const isOff = (el: Element) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
+
+/**
+ * A "previous" and a "next" button next to each other (a pager), outside forms (a form's "next"
+ * may submit or validate). Found by their words (aria-label, title or text).
+ * shortcut: icon-only arrows with no label are not recognized — revisit when a real report shows one.
+ */
+export function findStepper(doc: Document = document): { next: HTMLElement; prev: HTMLElement } | null {
+  const els = Array.from(doc.querySelectorAll<HTMLElement>('button, a, [role="button"]')).filter(
+    (el) => isRendered(el) && !el.closest('form, #sab-helper-host') && !NEVER_RE.test(btnLabel(el)),
+  );
+  for (const next of els.filter((e) => NEXT_RE.test(btnLabel(e)))) {
+    const box = next.parentElement?.parentElement?.parentElement;
+    const prev = els.find((e) => e !== next && PREV_RE.test(btnLabel(e)) && !!box?.contains(e));
+    if (prev) return { next, prev };
+  }
+  return null;
+}
+
+/** What the screen shows (to tell whether a click changed the page). */
+const screenKey = (doc: Document) => (doc.body ? getText(doc.body, { skipHidden: true, exclude: (el) => el.id === 'sab-helper-host', limit: 4000 }) : '');
+
+async function step(doc: Document, dir: 1 | -1): Promise<boolean> {
+  const st = findStepper(doc);
+  const b = dir > 0 ? st?.next : st?.prev;
+  if (!b || isOff(b)) return false;
+  const before = screenKey(doc);
+  pressAt(b);
+  await settle(doc);
+  return screenKey(doc) !== before;
+}
+
+/** Pages counted with the next / previous buttons, for this address: where the student is and how many. */
+let stepper: { href: string; pos: number; total: number } | null = null;
+
+async function countSteps(doc: Document): Promise<void> {
+  let back = 0;
+  while (back < MAX_PAGES && (await step(doc, -1))) back++;
+  let total = 1;
+  while (total < MAX_PAGES && (await step(doc, 1))) total++;
+  stepper = { href: location.href, pos: total, total };
+  // back to where the student was
+  await stepTo(back + 1, doc);
+}
+
+async function stepTo(page: number, doc: Document): Promise<void> {
+  if (!stepper) return;
+  while (stepper.pos < page && (await step(doc, 1))) stepper.pos++;
+  while (stepper.pos > page && (await step(doc, -1))) stepper.pos--;
+}
+
+/** The outline; in the top frame, with no page numbers, the pages behind "next" / "previous" are counted once. */
+export function navOutlineFull(doc: Document = document): NavOutline | Promise<NavOutline> {
+  const o = navOutline(doc);
+  if (o.pages || window !== window.top || stepper?.href === location.href || !findStepper(doc)) return o;
+  return withLock(async () => {
+    await countSteps(doc);
+    return navOutline(doc);
+  });
+}
+
+/** Goes to page `page` (page buttons, or next / previous) and then tab `tab` (if given), and waits. */
 export function navGoto(page: number, tab: number, doc: Document = document): Promise<NavOutline> {
   return withLock(async () => {
     if (page && findPagination(doc)) await goToPage(page, doc);
+    else if (page && stepper?.href === location.href) await stepTo(page, doc);
     if (tab) await goToSection(tab, doc);
     return navOutline(doc);
   });

@@ -3,7 +3,7 @@ import { extractFrame } from './extract';
 import { tryOpenStoryBar } from './extract/story';
 import { fillFields, undoFill } from './fill';
 import { findFieldGroups } from './extract/fields';
-import { extractAllPages, fillAcrossPages, navGoto, navOutline, onWalkProgress } from './extract/pages';
+import { extractAllPages, fillAcrossPages, navGoto, navOutlineFull, onWalkProgress } from './extract/pages';
 import { pageStructure } from './structure';
 import { runActivity } from './activities';
 import { Panel } from './ui/panel';
@@ -17,10 +17,11 @@ const api = {
   __sabUndo: () => undoFill(),
   __sabOpenStory: () => tryOpenStoryBar(),
   __sabStructure: () => pageStructure(),
-  // --- the background's page/tab walk (top frame answers; other frames return null) ---
+  // --- the background's page/tab walk ---
   __sabNav: (op: { op: 'outline' | 'goto' | 'hide' | 'show'; page?: number; tab?: number }) => {
-    if (window !== window.top) return null;
-    if (op.op === 'outline') return navOutline();
+    // frames answer outline / goto too (some players keep the page buttons in an iframe); the helper is only on top
+    if (window !== window.top && op.op !== 'outline' && op.op !== 'goto') return null;
+    if (op.op === 'outline') return navOutlineFull();
     if (op.op === 'goto') return navGoto(op.page ?? 0, op.tab ?? 0);
     const host = document.getElementById('sab-helper-host');
     if (host) host.style.visibility = op.op === 'hide' ? 'hidden' : '';

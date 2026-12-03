@@ -73,6 +73,29 @@ export function pageTopic(doc: Document = document): string {
 }
 
 /** Reads this frame: answer fields with their question text, the story (if any) and the page text. */
+/**
+ * Closed accordion sections ("היבט מדיני ›"): their text is in the page but hidden, so the normal read
+ * skips it. Read it under its title. The panel: aria-controls, else the header's next sibling.
+ * shortcut: a panel that loads only when opened is not read (it would need a click) — revisit when a report shows one.
+ */
+export function collapsedText(doc: Document = document): string {
+  const out: string[] = [];
+  const seen = new Set<Element>();
+  const add = (title: string, panel: Element | null) => {
+    if (!panel || seen.has(panel) || isRendered(panel) || panel.closest('#sab-helper-host, nav, header, footer') || isBoilerplate(panel)) return;
+    seen.add(panel);
+    const text = getText(panel).replace(/\s+/g, ' ').trim();
+    if (text.length >= 20) out.push(`[${title.replace(/\s+/g, ' ').trim() || 'חלק סגור'} (חלק מקופל בדף)]\n${text}`);
+  };
+  doc.querySelectorAll<HTMLElement>('[aria-expanded="false"]').forEach((h) => {
+    if (!isRendered(h) || h.closest('nav, header, footer, select, [role="menu"], [role="listbox"], [role="combobox"]')) return;
+    const ids = (h.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
+    const panel = ids.length ? doc.getElementById(ids[0]) : (h.closest('h1, h2, h3, h4, h5, h6') ?? h).nextElementSibling;
+    add(getText(h), panel);
+  });
+  return out.join('\n\n');
+}
+
 export function extractFrame(doc: Document = document): FrameSnapshot {
   // a chat / support / tracking widget frame is not part of the task
   if (isWidgetFrame()) return { url: location.href, title: doc.title, isTop: false, adapter: 'generic', fields: [], fullText: '', videos: [], documents: [] };
@@ -110,7 +133,7 @@ export function extractFrame(doc: Document = document): FrameSnapshot {
     fields,
     story: found?.info,
     // a drag activity (no fields): its text with numbered blanks, the words and the zones
-    fullText: [found?.element === doc.body ? '' : fullText, describeDrag(doc), describeGeneric(doc), describeMarkWords(doc), describeImageDrag(doc)].filter(Boolean).join('\n\n'),
+    fullText: [found?.element === doc.body ? '' : fullText, collapsedText(doc), describeDrag(doc), describeGeneric(doc), describeMarkWords(doc), describeImageDrag(doc)].filter(Boolean).join('\n\n'),
     videos: findVideos(doc),
     documents: findDocuments(doc),
     pagesFound: findPagination(doc)?.buttons.length,

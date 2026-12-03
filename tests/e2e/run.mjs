@@ -264,11 +264,11 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/classe-editor.html': 'classe-editor.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/classe-editor.html': 'classe-editor.html', '/cet-player.html': 'cet-player.html', '/cet-player-steps.html': 'cet-player.html', '/cet-player-top.html': 'cet-player-top.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
-  html = html.replace('__FRAME__', `http://127.0.0.1:${port}/frame.html`).replace('__GENIALLY__', `http://127.0.0.1:${port}/genially.html`).replace('__DRAG__', `http://127.0.0.1:${port}/drag.html`);
+  html = html.replace('__FRAME__', `http://127.0.0.1:${port}/frame.html`).replace('__GENIALLY__', `http://127.0.0.1:${port}/genially.html`).replace('__DRAG__', `http://127.0.0.1:${port}/drag.html`).replace('__PLAYER__', `http://127.0.0.1:${port}/cet-player.html`);
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
 });
 await new Promise((r) => server.listen(0, r));
@@ -941,6 +941,42 @@ try {
   assert.deepEqual(ceRes, { p: ['מה חושף השליח לגבי עברו של אדיפוס? שאדיפוס אומץ ונולד בתבאי', 'מהי ההוכחה שלו לכך שדבריו נכונים? הוא קיבל אותו כתינוק מרועה', 'מה יוקסטה הבינה שאדיפוס עדיין לא הבין? שאדיפוס הוא הבן שלה', 'מיהו העד הבא שאדיפוס רוצה לזמן? את הרועה'], send: 0, clear: 0 });
   console.log('✓ classe: questions inside the answer box answered on their lines, questions kept, Send/Clear never pressed');
   await ce.close();
+
+  // CET player (history): page buttons with a screen-reader word, closed accordion, questions on pages 3-4;
+  // the same with only "previous / next", and the player inside an iframe
+  for (const [label, url, inFrame] of [
+    ['numbers', 'cet-player.html', false],
+    ['next / previous only', 'cet-player-steps.html', false],
+    ['inside an iframe', 'cet-player-top.html', true],
+  ]) {
+    const cp = await ctx.newPage();
+    await cp.goto(`http://localhost:${port}/${url}`);
+    await cp.waitForSelector('#sab-helper-host', { state: 'attached' });
+    const getFrame = async () => {
+      if (!inFrame) return cp.mainFrame();
+      for (let i = 0; i < 50; i++) {
+        const f = cp.frames().find((x) => x.url().includes('cet-player.html'));
+        if (f && (await f.evaluate(() => typeof window.__page).catch(() => '')) === 'number') return f;
+        await cp.waitForTimeout(100);
+      }
+      throw new Error('player frame not found');
+    };
+    const pf = await getFrame();
+    // the student is on page 2
+    await pf.evaluate(() => { window.__page = 2; render(); });
+    const from = requests.length;
+    await cp.keyboard.press('Alt+Shift+A');
+    await cp.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 60000 });
+    const sent = requests.slice(from).map((r) => r.body.messages[0].content.map((c) => c.text ?? '').join('\n')).join('\n');
+    assert.ok(sent.includes('מה היו תוצאות המלחמה בהיבט הצבאי') && sent.includes('כיצד השפיעה המלחמה על המצב המדיני'), `${label}: questions from pages 3 and 4 were read`);
+    assert.ok(sent.includes('הסכם הפרדת הכוחות'), `${label}: the closed accordion's text was read`);
+    assert.equal(await pf.evaluate(() => window.__page), 2, `${label}: back on the student's page`);
+    await cp.click('#sab-helper-host >> text=/מלא הכול בדף/');
+    await pf.waitForFunction(() => window.__vals.q1 && window.__vals.q2, null, { timeout: 30000 });
+    assert.deepEqual(await pf.evaluate(() => ({ submit: window.__submit, exit: window.__exit })), { submit: 0, exit: 0 }, `${label}: submit / exit never pressed`);
+    console.log(`✓ CET player (${label}): all 4 pages walked, closed accordion read, both answers filled, back on page 2, submit/exit never pressed`);
+    await cp.close();
+  }
 
   // "literary answer structure": a per-task switch that reaches the request, remembered for that task only
   const lit = await ctx.newPage();

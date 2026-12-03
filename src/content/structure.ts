@@ -1,3 +1,4 @@
+import { pagerCandidates } from './extract/pages';
 /**
  * "Export page structure": a short JSON outline of the DOM (tags, ids, classes, roles and the first
  * few words of text) so the site adapters can be tuned without logging in. Field values are not
@@ -64,5 +65,7 @@ export function pageStructure(doc: Document = document): object {
     frame: window === window.top ? 'top' : 'iframe',
     iframes: Array.from(doc.querySelectorAll('iframe')).map((f) => f.src.split('?')[0]),
     tree: doc.body ? walk(doc.body, 0) : null,
+    // why page buttons were (not) found here
+    pager: pagerCandidates(doc),
   };
 }
