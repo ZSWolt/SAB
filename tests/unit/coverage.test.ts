@@ -108,3 +108,14 @@ describe('English (Moodle) courses', () => {
     expect(findPagination()).toBeNull();
   });
 });
+
+import { optionFromAnswer } from '../../src/background/coverage';
+
+describe('a dropdown answered with a full sentence', () => {
+  it('takes the option written in the sentence (the longest match)', () => {
+    const opts = ['בחרו', 'הפתעה', 'הפתעה מודיעינית', 'קונספציה'];
+    expect(optionFromAnswer('ישראל הופתעה במלחמה בשל הפתעה מודיעינית', opts)).toBe('הפתעה מודיעינית');
+    expect(optionFromAnswer('קונספציה', opts)).toBe('קונספציה');
+    expect(optionFromAnswer('משהו אחר לגמרי', opts)).toBeNull();
+  });
+});

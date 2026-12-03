@@ -151,12 +151,28 @@ export function questionLine(context: string): string {
   return q.length > 180 ? `${q.slice(0, 177)}…` : q;
 }
 
+/**
+ * A choice (dropdown / radio) answered with a sentence and no option: the option whose text is in the
+ * sentence (the longest one), so the answers tab shows what to pick, not a full sentence.
+ */
+export function optionFromAnswer(answer: string, options: string[]): string | null {
+  const norm = (t: string) => t.replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
+  const a = norm(answer);
+  if (!a) return null;
+  const exact = options.find((o) => norm(o) === a);
+  if (exact) return exact;
+  const inside = options.filter((o) => norm(o).length >= 2 && a.includes(norm(o))).sort((x, y) => norm(y).length - norm(x).length);
+  return inside[0] ?? null;
+}
+
 /** Adds the real question text, page and (for check-me) the student's answer, from the page. */
 export function enrich<T extends { field_id: string | null }>(items: T[], snaps: TaggedSnapshot[], withValue = false): T[] {
   const map = new Map<string, TaggedSnapshot["fields"][number]>(snaps.flatMap((s) => s.fields.map((f) => [`${s.frameId}:${f.id}`, f] as [string, TaggedSnapshot["fields"][number]])));
   return items.map((it) => {
     const f = it.field_id ? map.get(it.field_id) : undefined;
     if (!f) return it;
-    return { ...it, questionText: questionLine(f.context), ...(f.page ? { page: f.page } : {}), ...(f.table ? { table: f.table.rows } : {}), ...(f.section ? { section: f.section } : {}), ...(withValue && f.value ? { studentAnswer: f.value } : {}) };
+    const a = it as unknown as { option?: string | null; answer?: string };
+    const option = (f.kind === 'select' || f.kind === 'radio') && f.options?.length && !a.option && typeof a.answer === 'string' ? optionFromAnswer(a.answer, f.options) : null;
+    return { ...it, ...(option ? { option } : {}), questionText: questionLine(f.context), ...(f.page ? { page: f.page } : {}), ...(f.table ? { table: f.table.rows } : {}), ...(f.section ? { section: f.section } : {}), ...(withValue && f.value ? { studentAnswer: f.value } : {}) };
   });
 }

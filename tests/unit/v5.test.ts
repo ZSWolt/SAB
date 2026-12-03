@@ -35,7 +35,7 @@ describe('chat content', () => {
     const cur = JSON.parse(text.match(/<current_answers[^>]*>\n([\s\S]*?)\n<\/current_answers>/)![1]);
     expect(cur.map((a: { label: string }) => a.label)).toEqual(['שאלה 1', 'שאלה 2', 'שאלה 3']);
     expect(cur[1]).toMatchObject({ field_id: '0:f2', question: '2', answer: 'ב' });
-    expect(text).toContain('שאלה 9 (field_id 0:f9)');
+    expect(text).toContain('שאלה 4 (field_id 0:f9)'); // its place in the task, not the number written in it
     expect(chatSystemPrompt(DEFAULT_SETTINGS)).toContain('label');
   });
 
@@ -55,8 +55,8 @@ describe('chat content', () => {
       'answer:1:שאלה 1 · ב',
       'missing:0:שאלה 2',
       'answer:0:שאלה 3',
-      'answer:3:שאלה 1', // page 2 restarts at 1: the task's own number, the page shows next to it
-      'answer:4:#6', // no number in the task: no made-up number; stays after the row before it (page 2)
+      'answer:3:שאלה 4', // page 2 restarts at 1 in the task: the place in the task, not the written number
+      'answer:4:שאלה 5', // no number in the task: the next place
     ]);
     expect(questionNumber('ב׳')).toBe(2);
     expect(questionNumber('שאלה ד')).toBe(4);
@@ -67,14 +67,14 @@ describe('chat content', () => {
     expect(questionNumber('4. מה הייתה הטענה?')).toBe(4);
   });
 
-  it('labels use the number written in the task, also when only some questions are answered', () => {
+  it('labels count the questions in the order of the task, not the numbers written in it', () => {
     const rows = orderedRows([
       { question: 'שאלה 4', part: '', page: 2 },
       { question: 'עמוד 3 - מה העמדה שלי', part: '', page: 3, questionText: 'שאלה 7: מה העמדה שלך?' },
       { question: 'שאלה 2', part: '', page: 2, questionText: 'שאלה 2 (10 נקודות)' },
       { question: 'שאלה 2', part: '', page: 3 },
     ]);
-    expect(rows.map((r) => r.label)).toEqual(['שאלה 2', 'שאלה 4', 'שאלה 2 (עמוד 3)', 'שאלה 7']);
+    expect(rows.map((r) => r.label)).toEqual(['שאלה 1', 'שאלה 2', 'שאלה 3', 'שאלה 4']);
   });
 
   it('never gives two answers the same number', () => {

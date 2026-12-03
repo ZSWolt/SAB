@@ -143,14 +143,19 @@ export function orderedRows(
   // page, then the task's number and part, then where the field is on the page, then the order Claude gave
   keyed.sort((x, y) => x.page - y.page || x.num - y.num || (x.part < y.part ? -1 : x.part > y.part ? 1 : 0) || x.at - y.at || x.pos - y.pos);
 
-  // The number is the task's own ("שאלה 4"), never a running count. If two rows would look the same
-  // (pages that restart at 1), the page tells them apart; a question without a number gets "#".
+  // The number is the question's place in the task (1, 2, 3 …), not the number written in it.
+  // Parts of one question (same page and number, or the same question text) share a number.
   const used = new Set<string>();
-  return keyed.map((k, i) => {
+  let n = 0;
+  let prev: Keyed | null = null;
+  return keyed.map((k) => {
+    const sameQuestion =
+      !!prev && prev.page === k.page && (k.explicit !== undefined ? prev.explicit === k.explicit : prev.explicit === undefined && !!k.question.trim() && prev.question.trim() === k.question.trim());
+    if (!sameQuestion) n++;
+    prev = k;
     const p = k.partText.trim().replace(/^סעיף\s*/, '');
-    let label = k.explicit !== undefined ? `שאלה ${k.explicit}${p && p.length <= 6 ? ` · ${p}` : ''}` : `#${i + 1}`;
-    if (used.has(label) && k.page) label = `${label} (עמוד ${k.page})`;
-    for (let n = 2; used.has(label); n++) label = `${label.replace(/ \(\d+\)$/, '')} (${n})`;
+    let label = `שאלה ${n}${p && p.length <= 6 ? ` · ${p}` : ''}`;
+    for (let c = 2; used.has(label); c++) label = `${label.replace(/ \(\d+\)$/, '')} (${c})`;
     used.add(label);
     return { kind: k.kind, index: k.index, label } as OrderedRow;
   });

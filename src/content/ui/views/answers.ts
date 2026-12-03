@@ -299,13 +299,7 @@ function answersList(s: UIState, a: Actions): Rendered {
     if (last && last.title === title) last.rows.push(el);
     else groups.push({ title, rows: [el] });
   };
-  // questions in the text without an answer show as missing too ("שאלה 5", no field)
-  const gaps: { field_id: string; context: string; page?: number; section?: string }[] = [
-    ...(r.missing ?? []),
-    ...(r.missingText ?? []).map((n) => ({ field_id: '', context: `שאלה ${n} (בטקסט של המשימה, בלי שדה)` })),
-    // a part of a question with no answer ("שאלה 3 · ב: לבסס על ציטוטים")
-    ...(r.missingParts ?? []).map((p) => ({ field_id: '', context: `${p.number ?? 'שאלה'} · סעיף ${p.label || '(ללא שם)'}: ${p.asks}`, ...(p.page ? { page: p.page } : {}) })),
-  ];
+  const gaps = gapsOf(r);
   for (const row of orderedRows(r.answers, gaps)) {
     if (row.kind === 'missing') {
       const m = gaps[row.index];
@@ -397,11 +391,32 @@ function reviewRow(item: ReviewItem, i: number, label: string, s: UIState, a: Ac
   );
 }
 
+/** Questions without an answer, shown in place: missing fields, questions in the text ("שאלה 5", no field), missing parts. */
+function gapsOf(r: NonNullable<UIState['result']>): { field_id: string; context: string; page?: number; section?: string }[] {
+  return [
+    ...(r.missing ?? []),
+    ...(r.missingText ?? []).map((n) => ({ field_id: '', context: `שאלה ${n} (בטקסט של המשימה, בלי שדה)` })),
+    // a part of a question with no answer ("שאלה 3 · ב: לבסס על ציטוטים")
+    ...(r.missingParts ?? []).map((p) => ({ field_id: '', context: `${p.number ?? 'שאלה'} · סעיף ${p.label || '(ללא שם)'}: ${p.asks}`, ...(p.page ? { page: p.page } : {}) })),
+  ];
+}
+
 function gradesList(s: UIState, a: Actions): Rendered {
   const r = s.review!;
   const avg = r.items.length ? Math.round(r.items.reduce((n, i) => n + i.grade, 0) / r.items.length) : 0;
   const weak = r.items.filter((i) => i.grade < 70).length;
   const order = orderedRows(r.items);
+  // the same number as in the answers tab (the question's place in the task), when there are answers
+  const tab = s.result ? (() => {
+    const gaps = gapsOf(s.result);
+    const m = new Map<string, string>();
+    for (const row of orderedRows(s.result.answers, gaps)) {
+      const id = row.kind === 'answer' ? s.result.answers[row.index].field_id : gaps[row.index].field_id;
+      if (id) m.set(id, row.label);
+    }
+    return m;
+  })() : null;
+  const labelOf = (id: string | null) => (id ? tab?.get(id) : undefined);
   return {
     top: statsStrip(avg / 100, String(avg), [[String(r.items.length), 'נבדקו'], [String(avg), 'ממוצע'], [String(weak), 'לשפר', weak > 0], [shortCost(r.costUsd), 'עלות']], 'סיכום הבדיקה'),
     body: [
@@ -409,7 +424,7 @@ function gradesList(s: UIState, a: Actions): Rendered {
       errorBanner(s),
       h('div', { class: 'status' }, icon('check'), h('span', { class: 't' }, `הבדיקה מוכנה · ציון ממוצע ${avg} · ${plural(r.items.length, 'שאלה אחת', 'שאלות')}`)),
       r.overall ? h('div', { class: 'note' }, r.overall) : null,
-      r.items.length ? h('div', { class: 'list reviews' }, order.map((row) => reviewRow(r.items[row.index], row.index, row.label, s, a))) : h('div', { class: 'muted' }, 'לא נמצאו תשובות שלך לבדוק'),
+      r.items.length ? h('div', { class: 'list reviews' }, order.map((row) => reviewRow(r.items[row.index], row.index, labelOf(r.items[row.index].field_id) ?? row.label, s, a))) : h('div', { class: 'muted' }, 'לא נמצאו תשובות שלך לבדוק'),
       sourcesList(r.sources),
     ],
   };

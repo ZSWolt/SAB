@@ -496,7 +496,9 @@ try {
   await page2.click('#sab-helper-host >> .btn.review');
   await page2.waitForSelector('#sab-helper-host >> text=/ציון ממוצע 55/', { timeout: 20000 });
   await page2.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]');
-  await page2.waitForSelector('#sab-helper-host >> .reviews .qbadge >> text=שאלה 5');
+  await page2.waitForSelector('#sab-helper-host >> .reviews .qbadge');
+  // numbered by order (the answers tab's number when the same field was answered there, else its place in this list)
+  assert.match(await page2.evaluate(() => document.querySelector('#sab-helper-host').shadowRoot.querySelector('.reviews .qbadge').textContent), /^שאלה \d+$/);
   // both answers and grades exist → a switch between them
   await page2.click('#sab-helper-host >> .seg >> text=תשובות');
   await page2.waitForSelector('#sab-helper-host >> .list.answers');
