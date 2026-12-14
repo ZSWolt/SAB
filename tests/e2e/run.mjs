@@ -944,6 +944,37 @@ try {
   console.log('✓ classe: questions inside the answer box answered on their lines, questions kept, Send/Clear never pressed');
   await ce.close();
 
+  // "what was found on the page" counts the questions on every page, not only the one the student is on
+  {
+    const sc = await ctx.newPage();
+    await sc.goto(`http://localhost:${port}/cet-player.html?scan=1`);
+    await sc.waitForSelector('#sab-helper-host', { state: 'attached' });
+    await sc.evaluate(() => {
+      window.__page = 2; render();
+      // count page changes: the walk clicks the page buttons
+      window.__moves = 0;
+      document.getElementById('navbar').addEventListener('click', () => window.__moves++);
+    });
+    await sc.keyboard.press('Alt+Shift+S');
+    await sc.waitForSelector('#sab-helper-host >> .scan-head .ss >> text=/2 שאלות/', { timeout: 30000 });
+    await sc.waitForFunction(() => !document.querySelector('#sab-helper-host').shadowRoot.querySelector('.scan-head .spinner'));
+    assert.deepEqual(await sc.evaluate(() => ({ page: window.__page, submit: window.__submit, exit: window.__exit })), { page: 2, submit: 0, exit: 0 }, 'back on page 2, nothing submitted');
+    const moves = await sc.evaluate(() => window.__moves);
+    assert.ok(moves > 0, 'the pages were walked');
+    // opening the panel again does not walk again; "זהה מחדש" does
+    await sc.keyboard.press('Alt+Shift+S'); // close
+    await sc.waitForTimeout(300);
+    await sc.keyboard.press('Alt+Shift+S'); // open again
+    await sc.waitForSelector('#sab-helper-host >> .scan-again');
+    await sc.waitForTimeout(800);
+    assert.equal(await sc.evaluate(() => window.__moves), moves, 'no second walk on reopening');
+    await sc.click('#sab-helper-host >> .scan-again');
+    await sc.waitForFunction((m) => window.__moves > m, moves, { timeout: 30000 });
+    await sc.waitForSelector('#sab-helper-host >> .scan-head .ss >> text=/2 שאלות/', { timeout: 30000 });
+    console.log('✓ "what was found": questions on all pages counted (2, while on page 2), back on page 2, walked once per task, again on "זהה מחדש"');
+    await sc.close();
+  }
+
   // CET player (history): page buttons with a screen-reader word, closed accordion, questions on pages 3-4;
   // the same with only "previous / next", and the player inside an iframe
   for (const [label, url, inFrame] of [

@@ -17,14 +17,22 @@ import { activityKey } from '../shared/types';
 /** Pictures of CET activities taken during the last walk of each tab, for the solve request. */
 const walkImages = new Map<number, { label: string; dataUrl: string }[]>();
 
-async function collect(tabId: number, allPages = true): Promise<TaggedSnapshot[]> {
-  if (allPages) {
+/** Walks going on now, per tab: two walks never run at once (a solve waits for a scan's walk to end). */
+const walking = new Map<number, Promise<unknown>>();
+
+/** `scanOnly`: a full scan; if a walk is already going on, it just takes the quick look. */
+async function collect(tabId: number, allPages = true, scanOnly = false): Promise<TaggedSnapshot[]> {
+  const settings = allPages ? await getSettings() : null;
+  if (allPages && scanOnly && walking.has(tabId)) allPages = false;
+  while (allPages && walking.has(tabId)) await walking.get(tabId)!.catch(() => {});
+  if (allPages && settings) {
     // pages and section tabs: the background walks them and reads every frame on each (iframes too)
-    const settings = await getSettings();
-    const walked = await walkTask(tabId, {
-      capture: settings.activityShots !== false,
+    const run = walkTask(tabId, {
+      capture: !scanOnly && settings.activityShots !== false,
       onStep: (label) => livePorts.get(tabId)?.({ type: 'step', id: 'pages', state: 'run', label: `קורא · ${label}` }),
     }).catch(() => null);
+    walking.set(tabId, run);
+    const walked = await run.finally(() => walking.delete(tabId));
     if (walked) {
       walkImages.set(tabId, walked.images);
       await chrome.storage.session.set({ [`walk_${tabId}`]: { at: Date.now(), units: walked.units } }).catch(() => {});
@@ -216,7 +224,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'scan': {
         const opener = await openerOf(tabId);
         // Quick look without clicking through pages: free, and safe to run while a solve is going on.
-        return { snapshots: await collect(tabId, false), opener: opener !== null ? await collect(opener, false) : [] };
+        // full: also every page (the same walk as solving, no pictures), so all the questions are counted.
+        return { snapshots: await collect(tabId, !!msg.full, true), opener: opener !== null ? await collect(opener, false) : [] };
       }
       case 'fill': {
         const all = msg.items as FillItem[];

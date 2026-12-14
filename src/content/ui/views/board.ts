@@ -126,7 +126,9 @@ const isChoice = (k: string) => k === 'radio' || k === 'checkbox' || k === 'sele
 /** "What was found on the page": one line that opens into the tags and the questions list. */
 function scanCard(s: UIState, a: Actions): HTMLElement {
   const sc = s.scan;
-  const summary = s.scanning && !sc
+  const summary = s.scanningPages
+    ? 'סופר שאלות בכל העמודים…'
+    : s.scanning && !sc
     ? 'קורא את הדף'
     : sc
       ? [plural(sc.fields, 'שאלה אחת', 'שאלות'), sc.pages > 1 ? `${sc.pages} עמודים` : '', sc.story ? 'סיפור' : '', sc.docs.length ? plural(sc.docs.length, 'מסמך', 'מסמכים') : '', sc.videos ? plural(sc.videos, 'סרטון', 'סרטונים') : '']

@@ -58,6 +58,8 @@ export interface UIState {
   savedElsewhere: boolean;
   scan: ScanSummary | null;
   scanning: boolean;
+  /** The quick look is done and all the pages are being walked to count every question. */
+  scanningPages: boolean;
   scanOpen: boolean;
   openRow: number;
   /** Fill outcome per field id. */
@@ -94,6 +96,7 @@ export function initialState(): UIState {
     savedElsewhere: false,
     scan: null,
     scanning: false,
+    scanningPages: false,
     scanOpen: false,
     openRow: 0,
     filled: {},

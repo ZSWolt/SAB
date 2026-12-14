@@ -241,15 +241,33 @@ export class Panel {
   }
 
   // ---------- page reading ----------
-  /** Quick look at the page (no page clicking). `announce`: the student asked, so say what was found. */
+  /** Tasks whose pages were already counted by a full scan (opening the panel again doesn't walk again). */
+  private walkedTasks = new Set<string>();
+
+  /**
+   * Reads the page: first a quick look (this page only), then, when the task has more pages, a walk over
+   * all of them so every question is counted. `announce`: the student asked ("זהה מחדש"), so the walk
+   * always runs and the result is said.
+   */
   async scan(announce = false) {
     if (this.store.get().scanning) return;
     const prev = this.store.get().scan?.fields;
     this.store.set({ scanning: true, error: null });
     try {
       const res = await send<{ snapshots: TaggedSnapshot[]; opener: TaggedSnapshot[] }>({ type: 'scan' });
-      const scan = summarizeScan(res?.snapshots ?? [], res?.opener ?? []);
-      this.store.set({ scan, scanning: false });
+      let scan = summarizeScan(res?.snapshots ?? [], res?.opener ?? []);
+      this.store.set({ scan });
+      const key = taskKey(location.href);
+      if (scan.pages > 1 && !this.store.get().busy && (announce || !this.walkedTasks.has(key))) {
+        this.walkedTasks.add(key);
+        this.store.set({ scanningPages: true });
+        const all = await send<{ snapshots: TaggedSnapshot[]; opener: TaggedSnapshot[] }>({ type: 'scan', full: true }).catch(() => null);
+        if (all?.snapshots?.length) {
+          scan = summarizeScan(all.snapshots, all.opener ?? []);
+          this.store.set({ scan });
+        }
+      }
+      this.store.set({ scanning: false, scanningPages: false });
       if (announce) {
         const n = scan.fields ? (scan.fields === 1 ? 'זוהתה שאלה אחת' : `זוהו ${scan.fields} שאלות`) : 'לא זוהו שאלות עם שדה תשובה';
         const changed = prev !== undefined && prev !== scan.fields;
@@ -258,7 +276,7 @@ export class Panel {
         if (changed && r && scan.fields > r.answers.length) setTimeout(() => this.toast('יש שאלות חדשות. אפשר "השלם חסר" או "פתור מחדש"'), 1800);
       }
     } catch (e) {
-      this.store.set({ scanning: false, error: e instanceof Error ? e.message : String(e) });
+      this.store.set({ scanning: false, scanningPages: false, error: e instanceof Error ? e.message : String(e) });
     }
   }
 
