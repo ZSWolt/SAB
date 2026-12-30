@@ -1,5 +1,5 @@
 import type { FillItem, FillOutcome, FrameSnapshot } from '../../shared/types';
-import { fillFields } from '../fill';
+import { fillFieldsAsync } from '../fill';
 import { getText, isRendered } from '../text';
 import { extractFrame } from './index';
 import { findFieldGroups } from './fields';
@@ -400,7 +400,7 @@ const WALK_ID = /^p(\d+)(?:\.t(\d+))?\.(\d+)$/;
 
 async function walkAndFill(items: FillItem[], doc: Document): Promise<FillOutcome[]> {
   const walked = items.filter((i) => WALK_ID.test(i.fieldId));
-  const out: FillOutcome[] = fillFields(items.filter((i) => !walked.includes(i)), doc);
+  const out: FillOutcome[] = await fillFieldsAsync(items.filter((i) => !walked.includes(i)), doc);
   if (!walked.length) return out;
 
   const pg = findPagination(doc);
@@ -437,7 +437,7 @@ async function walkAndFill(items: FillItem[], doc: Document): Promise<FillOutcom
           out.push({ fieldId: it.fieldId, ok: false, message: `השדה לא נמצא בעמוד ${page}` });
           continue;
         }
-        const [res] = fillFields([{ ...it, fieldId: g.id }], doc);
+        const [res] = await fillFieldsAsync([{ ...it, fieldId: g.id }], doc);
         out.push({ ...res, fieldId: it.fieldId });
       }
       await settle(doc, 200, 1500);

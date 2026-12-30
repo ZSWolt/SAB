@@ -138,6 +138,13 @@ function mockAnswer(body) {
       { ...base, question: '2', answer: 'מיון', matches: o.map((from, i) => ({ from, to: who[i] })) },
     ] }));
   }
+  // dropdowns: a custom one, a Bootstrap-like one and a hidden select (options read by opening them)
+  if (text.includes('לפי הנשיא קציר')) {
+    const by = (needle) => fields.find((f) => (f.question_text ?? '').includes(needle));
+    const base = { item: '', how: null, cells: null, matches: null, highlights: null, page: null };
+    const a = [['קציר', 'מחדלי ההנהגה'], ['אגרנט', 'הקונספציה'], ['הקצינים', 'הפסידה']].map(([n, opt], i) => ({ ...base, question: '6', part: 'אבג'[i], option: opt, answer: 'לפי הקטע', field_id: by(n)?.id ?? null }));
+    return toolEvents(body, 'submit_answers', JSON.stringify({ task_map: [], skipped: [], sources: [], notes: '', topic: 'מלחמת יום הכיפורים', answers: a }));
+  }
   // CET sort only (the harder page)
   if (text.includes('[פעילות מיון') && !text.includes('[פעילות השלמה מבנק מילים')) {
     const o = ['עוצמתו נחשפת למרות הנכות והמוגבלות שלו', 'רואה בעיניים, אך לא רואה את האמת', 'רואה את האמת, על אף שאינו רואה בעיניים', 'מבקש לשתוק ולהסתיר', 'מבקש לחקור ולגלות', 'חוכמתו ועליונותו השכלית מתגלה כמוגבלת'];
@@ -264,7 +271,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/pdf' });
     return res.end('%PDF-1.4\n% fake story pdf for the test\n%%EOF');
   }
-  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/classe-editor.html': 'classe-editor.html', '/cet-player.html': 'cet-player.html', '/cet-player-steps.html': 'cet-player.html', '/cet-player-top.html': 'cet-player-top.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
+  const file = { '/task.html': 'task.html', '/frame.html': 'frame.html', '/popup.html': 'popup.html', '/page2.html': 'page2.html', '/paged.html': 'paged.html', '/many.html': 'many.html', '/tabs.html': 'tabs.html', '/cet-history.html': 'cet-history.html', '/classe.html': 'classe.html', '/activities.html': 'activities.html', '/parts.html': 'parts.html', '/moodle-quiz.html': 'moodle-quiz.html', '/h5p-words.html': 'h5p-words.html', '/h5p-zones.html': 'h5p-zones.html', '/moodle-types.html': 'moodle-types.html', '/h5p-types.html': 'h5p-types.html', '/cet-activities.html': 'cet-activities.html', '/cet-sort-real.html': 'cet-sort-real.html', '/classe-activities.html': 'classe-activities.html', '/classe-editor.html': 'classe-editor.html', '/cet-player.html': 'cet-player.html', '/choices.html': 'choices.html', '/cet-player-steps.html': 'cet-player.html', '/cet-player-top.html': 'cet-player-top.html', '/genially.html': 'genially.html', '/drag.html': 'drag.html' }[url.pathname];
   if (!file) return res.writeHead(404).end();
   let html = readFileSync(resolve('tests/fixtures', file), 'utf8');
   // the iframe is served from another origin (127.0.0.1 vs localhost) to test cross-origin frames
@@ -973,6 +980,32 @@ try {
     await sc.waitForSelector('#sab-helper-host >> .scan-head .ss >> text=/2 שאלות/', { timeout: 30000 });
     console.log('✓ "what was found": questions on all pages counted (2, while on page 2), back on page 2, walked once per task, again on "זהה מחדש"');
     await sc.close();
+  }
+
+  // dropdowns: opened to read the real options (never choosing), then filled with the chosen option
+  {
+    const dp = await ctx.newPage();
+    await dp.goto(`http://localhost:${port}/choices.html`);
+    await dp.waitForSelector('#sab-helper-host', { state: 'attached' });
+    const from = requests.length;
+    await dp.keyboard.press('Alt+Shift+A');
+    await dp.waitForSelector('#sab-helper-host >> .tabbar button[data-tab="answers"][aria-selected="true"]', { timeout: 30000 });
+    const sent = requests.slice(from).map((r) => r.body.messages[0].content.map((c) => c.text ?? '').join('\n')).join('\n');
+    const sentFields = JSON.parse(sent.match(/<fields>\n([\s\S]*?)\n<\/fields>/)[1]);
+    assert.deepEqual(sentFields.map((f) => [f.kind, f.options]), [
+      ['select', ['מחדלי ההנהגה', 'אסון טבע', 'מזל רע']],
+      ['select', ['הקונספציה', 'חוסר בנשק', 'מזג האוויר']],
+      ['select', ['ניצחה', 'הפסידה', 'נכשלה בהגנה']],
+    ], `the real options of each dropdown were sent: ${JSON.stringify(sentFields)}`);
+    assert.ok(!sent.includes('מסך מלא'), 'the top bar menu is not a question');
+    const after = await dp.evaluate(() => ({ opened: window.__opened, listOpen: !!document.getElementById('listA'), menus: [...document.querySelectorAll('.q .dropdown-menu')].map((m) => m.hidden), a: document.querySelector('#ddA .val').textContent, b: document.getElementById('ddB').textContent.trim(), c: document.getElementById('selC').value }));
+    assert.ok(after.opened >= 1, 'the dropdowns were opened to read them');
+    assert.deepEqual({ ...after, opened: 0 }, { opened: 0, listOpen: false, menus: [true], a: '', b: '', c: '' }, 'closed again and nothing chosen while reading');
+    await dp.click('#sab-helper-host >> text=/מלא הכול בדף/');
+    await dp.waitForFunction(() => document.querySelector('#ddA .val').textContent && document.getElementById('selC').value && document.getElementById('ddB').textContent.trim(), null, { timeout: 20000 });
+    assert.deepEqual(await dp.evaluate(() => ({ a: document.querySelector('#ddA .val').textContent, b: document.getElementById('ddB').textContent.trim(), c: document.querySelector('.sel-text').textContent, send: window.__send })), { a: 'מחדלי ההנהגה', b: 'הקונספציה', c: 'הפסידה', send: 0 });
+    console.log('✓ dropdowns (custom, Bootstrap-like, hidden select): opened to read the real options, closed, nothing chosen; filled with the right option; Send never pressed');
+    await dp.close();
   }
 
   // CET player (history): page buttons with a screen-reader word, closed accordion, questions on pages 3-4;

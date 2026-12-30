@@ -1,8 +1,9 @@
-import type { FillItem } from '../shared/types';
+import type { FillItem, FillOutcome } from '../shared/types';
 import { extractFrame } from './extract';
 import { tryOpenStoryBar } from './extract/story';
-import { fillFields, undoFill } from './fill';
-import { findFieldGroups } from './extract/fields';
+import { fillFieldsAsync, undoFill } from './fill';
+import { findFieldGroups, inIgnoredArea } from './extract/fields';
+import { probeDropdowns } from './extract/dropdowns';
 import { extractAllPages, fillAcrossPages, navGoto, navOutlineFull, onWalkProgress } from './extract/pages';
 import { pageStructure } from './structure';
 import { runActivity } from './activities';
@@ -12,7 +13,11 @@ import { Panel } from './ui/panel';
 // (same isolated world), so each frame answers for itself, including cross-origin iframes.
 const api = {
   // Reads every page when the task has page buttons (1 2 3…), unless turned off in the settings.
-  __sabExtract: (opts?: { allPages?: boolean }) => (opts?.allPages === false ? extractFrame() : extractAllPages()),
+  // before reading: open each custom dropdown once to read its options (never chooses anything)
+  __sabExtract: async (opts?: { allPages?: boolean }) => {
+    await probeDropdowns(document, inIgnoredArea).catch(() => {});
+    return opts?.allPages === false ? extractFrame() : extractAllPages();
+  },
   __sabFill: (items: FillItem[]) => fillAcrossPages(items),
   __sabUndo: () => undoFill(),
   __sabOpenStory: () => tryOpenStoryBar(),
@@ -32,14 +37,19 @@ const api = {
   /** This frame's address, so the background can find the same iframe again after it is rebuilt. */
   __sabWhere: () => ({ url: location.href, top: window === window.top }),
   /** Fills fields of this frame by their position among the page's field groups. */
-  __sabFillAt: (items: (FillItem & { pos: number })[]) => {
+  __sabFillAt: async (items: (FillItem & { pos: number })[]) => {
     const groups = findFieldGroups();
-    return items.map((it) => {
+    const out: FillOutcome[] = [];
+    for (const it of items) {
       const g = groups[it.pos];
-      if (!g) return { fieldId: it.fieldId, ok: false, message: 'השדה לא נמצא בדף' };
-      const [res] = fillFields([{ ...it, fieldId: g.id }]);
-      return { ...res, fieldId: it.fieldId };
-    });
+      if (!g) {
+        out.push({ fieldId: it.fieldId, ok: false, message: 'השדה לא נמצא בדף' });
+        continue;
+      }
+      const [res] = await fillFieldsAsync([{ ...it, fieldId: g.id }]);
+      out.push({ ...res, fieldId: it.fieldId });
+    }
+    return out;
   },
 };
 Object.assign(globalThis, api);

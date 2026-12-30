@@ -1,6 +1,7 @@
 import type { FieldInfo, FieldKind } from '../../shared/types';
 import { deepQueryAll, getText, isRendered, normalize } from '../text';
 import { findCustomChoices, stripBadge } from './choices';
+import { dropdownOptions, dropdownTriggers, dropdownValue, skinOf } from './dropdowns';
 
 /** A field group found in the DOM: one text box, or one set of radio/checkbox options. */
 export interface FieldGroup {
@@ -29,7 +30,7 @@ function nextId(): string {
 /** Editor toolbars (font, size, style pickers) are controls, not questions. */
 const TOOLBAR = '[role="toolbar"], [role="menubar"], [class*="toolbar" i], .tox-editor-header, .mce-container, .mce-toolbar, .cke_top, .ql-toolbar';
 
-function inIgnoredArea(el: Element): boolean {
+export function inIgnoredArea(el: Element): boolean {
   // footers and cookie / consent banners hold sign-up boxes, never the task's questions
   return !!el.closest(`[role="search"], nav, header[role="banner"], #sab-helper-host, footer, [role="contentinfo"], [id*="cookie" i], [class*="cookie" i], [class*="consent" i], ${TOOLBAR}`);
 }
@@ -127,7 +128,8 @@ export function findFieldGroups(doc: Document = document): FieldGroup[] {
     }
     if (tag === 'SELECT') {
       const sel = el as HTMLSelectElement;
-      if (sel.disabled || !isRendered(sel)) continue;
+      // a real select hidden behind a styled box (select2, choices …) is still the field
+      if (sel.disabled || (!isRendered(sel) && !skinOf(sel))) continue;
       const optionLabels = Array.from(sel.options).map((o) => normalize(o.text)).filter(Boolean);
       if (isFormatPicker(optionLabels)) continue;
       groups.push({ id: '', kind: 'select', elements: [sel], optionLabels });
@@ -156,6 +158,12 @@ export function findFieldGroups(doc: Document = document): FieldGroup[] {
     }
   }
 
+  // Custom dropdowns (a box that opens a list): a select field; its options were read when we opened it
+  for (const t of dropdownTriggers(doc, inIgnoredArea)) {
+    if (seen.has(t) || groups.some((g) => g.elements.some((e) => e === t || e.contains(t) || t.contains(e)))) continue;
+    groups.push({ id: '', kind: 'select', elements: [t], optionLabels: dropdownOptions(t) });
+  }
+
   // Clickable option boxes numbered 1, 2, 3… (e.g. CET) count as multiple-choice questions too.
   for (const c of findCustomChoices(doc)) {
     groups.push({ id: '', kind: c.multi ? 'checkbox' : 'radio', elements: c.items, optionLabels: c.labels });
@@ -173,6 +181,7 @@ export function findFieldGroups(doc: Document = document): FieldGroup[] {
       g.optionLabels ??= g.elements.map(optionLabel);
     } else {
       g.elements[0].setAttribute(ID_ATTR, g.id);
+      if (g.kind === 'select' && g.elements[0].tagName !== 'SELECT') g.elements[0].setAttribute(KIND_ATTR, 'select');
     }
   }
   return groups;
@@ -276,6 +285,7 @@ function currentValue(group: FieldGroup): string {
     case 'textarea':
       return (el as HTMLInputElement).value;
     case 'select': {
+      if (el.tagName !== 'SELECT') return dropdownValue(el as HTMLElement);
       const sel = el as HTMLSelectElement;
       return sel.selectedIndex >= 0 ? normalize(sel.options[sel.selectedIndex].text) : '';
     }
@@ -381,8 +391,9 @@ export function findField(id: string, doc: Document = document): FieldGroup | nu
   const single = deepQueryAll(doc, `[${ID_ATTR}="${CSS.escape(id)}"]`)[0];
   if (single) {
     const tag = single.tagName;
+    // a custom dropdown is marked select when found (never write text into it)
     const kind: FieldKind =
-      tag === 'TEXTAREA' ? 'textarea' : tag === 'SELECT' ? 'select' : tag === 'INPUT' ? 'text' : 'richtext';
+      single.getAttribute(KIND_ATTR) === 'select' ? 'select' : tag === 'TEXTAREA' ? 'textarea' : tag === 'SELECT' ? 'select' : tag === 'INPUT' ? 'text' : 'richtext';
     return { id, kind, elements: [single] };
   }
   const options = deepQueryAll(doc, `[${GROUP_ATTR}="${CSS.escape(id)}"]`);

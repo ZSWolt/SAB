@@ -1,0 +1,50 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>תוצאות המלחמה – בחירה</title>
+<style>
+  .q { margin: 18px 0; line-height: 2; }
+  .dd { display: inline-block; min-width: 180px; height: 26px; border: 1px solid #07a; vertical-align: middle; cursor: pointer; position: relative; }
+  .dd-list { position: absolute; top: 28px; right: 0; background: #fff; border: 1px solid #999; z-index: 5; margin: 0; padding: 0; list-style: none; min-width: 180px; }
+  .dd-list li { padding: 4px 8px; cursor: pointer; }
+  .dropdown { display: inline-block; position: relative; }
+  .dropdown-menu { position: absolute; top: 28px; right: 0; background: #fff; border: 1px solid #999; list-style: none; margin: 0; padding: 0; z-index: 5; }
+  .dropdown-menu li a { display: block; padding: 4px 8px; }
+  .s2-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); display: none; }
+  .select2 { display: inline-block; min-width: 160px; border: 1px solid #07a; padding: 2px 6px; }
+  .topbar { position: fixed; top: 0; left: 0; right: 0; background: #345; color: #fff; padding: 4px; }
+</style></head>
+<body>
+  <!-- a player's top bar menu: not a question -->
+  <div class="topbar">תוצאות המלחמה <div class="dropdown"><button class="dropdown-toggle">אפשרויות נוספות</button><ul class="dropdown-menu" hidden><li><a href="#">הדפסה</a></li><li><a href="#">מסך מלא</a></li></ul></div></div>
+  <h2 style="margin-top:50px">שאלה 6</h2>
+  <p>על פי הקטעים שקראתם, בחרו את התשובות הנכונות:</p>
+  <!-- (א) a custom dropdown: its options are created only when it is opened -->
+  <div class="q">א. לפי הנשיא קציר, תוצאות המלחמה נגרמו בשל <div class="dd" id="ddA" role="combobox" aria-haspopup="listbox" aria-expanded="false" tabindex="0"><span class="val"></span></div>.</div>
+  <!-- (ב) a Bootstrap-like dropdown without ARIA: a hidden menu next to the button -->
+  <div class="q">ב. לפי ועדת אגרנט, ישראל הופתעה במלחמה בשל <div class="dropdown"><button class="dropdown-toggle" id="ddB" style="min-width:160px">&nbsp;</button><ul class="dropdown-menu" hidden><li><a href="#">הקונספציה</a></li><li><a href="#">חוסר בנשק</a></li><li><a href="#">מזג האוויר</a></li></ul></div>, למרות ידיעות מודיעיניות.</div>
+  <!-- (ג) a real select hidden behind a styled box (like select2) -->
+  <div class="q">ג. על פי הקצינים המצרים, מצרים <select id="selC" class="s2-hidden"><option value=""></option><option value="w">ניצחה</option><option value="l">הפסידה</option><option value="d">נכשלה בהגנה</option></select><span class="select2" role="combobox"><span class="sel-text"></span></span> במלחמה.</div>
+  <button class="send" onclick="window.__send++">Send</button>
+  <script>
+    window.__send = 0; window.__opened = 0;
+    const OPTS_A = ['מחדלי ההנהגה', 'אסון טבע', 'מזל רע'];
+    const ddA = document.getElementById('ddA');
+    function closeA() { document.getElementById('listA')?.remove(); ddA.setAttribute('aria-expanded', 'false'); }
+    ddA.addEventListener('click', () => {
+      if (document.getElementById('listA')) return closeA();
+      window.__opened++;
+      const ul = document.createElement('ul');
+      ul.id = 'listA'; ul.className = 'dd-list'; ul.setAttribute('role', 'listbox');
+      ul.innerHTML = OPTS_A.map((o) => `<li role="option">${o}</li>`).join('');
+      ul.addEventListener('click', (e) => { const li = e.target.closest('li'); if (!li) return; e.stopPropagation(); ddA.querySelector('.val').textContent = li.textContent; closeA(); });
+      ddA.appendChild(ul);
+      ddA.setAttribute('aria-expanded', 'true');
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeA(); document.querySelectorAll('.dropdown-menu').forEach((m) => (m.hidden = true)); } });
+    document.querySelectorAll('.dropdown-toggle').forEach((b) => {
+      const menu = b.nextElementSibling;
+      b.addEventListener('click', () => { menu.hidden = !menu.hidden; if (!menu.hidden) window.__opened++; });
+      menu.addEventListener('click', (e) => { e.preventDefault(); const a = e.target.closest('a'); if (!a) return; b.textContent = a.textContent; menu.hidden = true; });
+    });
+    const selC = document.getElementById('selC');
+    selC.addEventListener('change', () => { document.querySelector('.sel-text').textContent = selC.options[selC.selectedIndex].text; });
+  </script>
+</body></html>

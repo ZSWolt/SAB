@@ -1,4 +1,5 @@
 import type { FillItem, FillOutcome } from '../shared/types';
+import { chooseInDropdown } from './extract/dropdowns';
 import { blankLines, blankSpots, findField, isSelectedBox, type FieldGroup } from './extract/fields';
 import { simplify } from './text';
 
@@ -216,6 +217,25 @@ function pickSelect(sel: HTMLSelectElement, wanted: string): boolean {
   return true;
 }
 
+/**
+ * Like fillFields, and also custom dropdowns (open the list, click the option): those need to wait for
+ * the list to appear. Never submits anything.
+ * shortcut: "undo" does not restore a custom dropdown's earlier choice — revisit when someone asks for it.
+ */
+export async function fillFieldsAsync(items: FillItem[], doc: Document = document): Promise<FillOutcome[]> {
+  const out: FillOutcome[] = [];
+  for (const item of items) {
+    const group = findField(item.fieldId, doc);
+    const el = group?.elements[0];
+    if (group?.kind === 'select' && el && el.tagName !== 'SELECT') {
+      const ok = await chooseInDropdown(el as HTMLElement, item.option ?? item.value, matchScore).catch(() => false);
+      if (ok) highlight(el);
+      out.push(ok ? { fieldId: item.fieldId, ok } : { fieldId: item.fieldId, ok, message: 'לא הצלחתי לבחור ברשימה, אפשר לבחור ידנית' });
+    } else out.push(...fillFields([item], doc));
+  }
+  return out;
+}
+
 /** Fills the given fields in this frame. Never submits anything. */
 export function fillFields(items: FillItem[], doc: Document = document): FillOutcome[] {
   return items.map((raw) => {
@@ -241,6 +261,7 @@ export function fillFields(items: FillItem[], doc: Document = document): FillOut
           return { fieldId: item.fieldId, ok: true };
         }
         case 'select': {
+          if (el.tagName !== 'SELECT') return { fieldId: item.fieldId, ok: false, message: 'רשימה שצריך לפתוח: אפשר לבחור ידנית' };
           const ok = pickSelect(el as HTMLSelectElement, item.option ?? item.value);
           if (ok) highlight(el);
           return ok ? { fieldId: item.fieldId, ok } : { fieldId: item.fieldId, ok, message: 'לא מצאתי אפשרות מתאימה' };
